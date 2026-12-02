@@ -33,6 +33,7 @@ public:
  UFUNCTION(BlueprintCallable) bool OpenDockConfirmation(int32 Index, FVector2D Pixel);
  bool RequestDockAt(FVector2D Pixel);
  void CloseDockPrompt();
+ void DeselectBaseBuilding();
  bool bBaseShipCommands=false;
  void CancelBaseWindowDrag() { BaseDragWindow=INDEX_NONE; }
  void AdvanceBaseConstruction(float GameSeconds);
@@ -266,12 +267,13 @@ private:
   bool bPinned = false;
   bool bMinimized = false;
  };
- FBaseWindow BaseWindows[5];
+ FBaseWindow BaseWindows[6];
  TArray<int32> BaseWindowOrder;
  int32 BaseDragWindow = INDEX_NONE;
  bool bResizeBaseWindow = false;
  FVector2D BaseDragOffset = FVector2D::ZeroVector;
- int32 BaseHullChoice=0, BaseBerthChoice=0, BaseTechChoice=1, BaseTechPage=0;
+ FGuid BaseCrewVessel;
+ int32 BaseHullChoice=0, BaseBerthChoice=0, BaseTechChoice=1, BaseTreeScroll=0, BaseOpsPage=0;
  bool bBaseInstantResearch=false;
  int32 BaseWindowAt(FVector2D Point) const;
  void OpenBaseWindow(int32 Index);

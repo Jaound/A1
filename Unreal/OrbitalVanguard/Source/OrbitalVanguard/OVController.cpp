@@ -1434,7 +1434,7 @@ bool AOVController::InputKey(const FInputKeyEventArgs& Params)
      if(FVector2D::Distance(FleetDragStart,Cursor)>=6)
      {
       SelectFleetRectangle(FleetDragStart,Cursor,bFleetDragAdd);
-      if (HUD && HUD->IsBaseViewOpen()) HUD->bBaseShipCommands=Selected!=nullptr;
+      if (HUD && HUD->IsBaseViewOpen()) { HUD->DeselectBaseBuilding(); HUD->bBaseShipCommands=Selected!=nullptr; }
      }
      else {
       FHitResult Hit;
@@ -1447,7 +1447,7 @@ bool AOVController::InputKey(const FInputKeyEventArgs& Params)
       }
       if (HUD && HUD->IsBaseViewOpen() && !Pick && !bFleetDragAdd && HUD->InspectBaseAt(Cursor)) return true;
       SelectShipFromUser(Pick,bFleetDragAdd);
-      if (HUD && HUD->IsBaseViewOpen()) HUD->bBaseShipCommands=Selected!=nullptr;
+      if (HUD && HUD->IsBaseViewOpen()) { HUD->DeselectBaseBuilding(); HUD->bBaseShipCommands=Selected!=nullptr; }
      }
     }
     return true;

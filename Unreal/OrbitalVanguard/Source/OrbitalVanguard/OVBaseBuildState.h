@@ -24,7 +24,7 @@ enum class Kind
     DockMedium, DockLarge, DockSuperheavy, Logistics, Research, Academy, Crew, Defense, Radar, Shield, Count
 };
 enum class Technology { None, EngineeringII, EngineeringIII, EngineeringIV, HullMedium, HullLarge, HullSuperheavy, StorageII, StorageIII, SupportHull, Aviation, Missile, Strategic, CombinedAir, Count };
-enum class Error { None, Occupied, Direction, NoConnection, Funds, Limit, Busy, Outside, Seam, Clearance, Ship, Tier, Research, Capacity, Dependency, Upgrade };
+enum class Error { None, Occupied, Direction, NoConnection, Funds, Limit, Busy, Outside, Seam, Clearance, Ship, Tier, Research, Capacity, Dependency, Upgrade, UniqueResearch };
 struct Resources
 {
     int Common = 0, Advanced = 0, Rare = 0;
@@ -327,6 +327,9 @@ public:
     {
         if (!Known(candidate.Type) || candidate.Type == Kind::Core || candidate.Turns < 0 || candidate.Turns >= 4 || !InBounds(candidate.Origin))
             return Error::Outside;
+        if (candidate.Type == Kind::Research)
+            for (const auto& item : Items)
+                if (item.Type == Kind::Research) return Error::UniqueResearch;
         const auto& definition = Def(candidate.Type);
         if (!unlimited && CoreTier() < definition.CoreTier) return Error::Tier;
         if (!unlimited && !HasTechnology(definition.Required)) return Error::Research;

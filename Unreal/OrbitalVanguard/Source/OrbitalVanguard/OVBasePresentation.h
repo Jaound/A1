@@ -18,6 +18,7 @@ struct FOVBayOrder
     EOVBayPhase Phase=EOVBayPhase::Building;
     float Time=0, Total=0, LateralCm=0;
     TWeakObjectPtr<AOVShip> Ship;
+    TWeakObjectPtr<AOVShip> ExitBlocker;
     TArray<FName> RemovedGear;
     FString Wait;
 };
@@ -74,6 +75,7 @@ public:
     UPROPERTY(BlueprintReadWrite) bool bIgnorePlacement=false;
     bool bTestLayout=false;
     void RefreshMeshes();
+    void HighlightModule(int32 Index);
     void AdvanceConstruction(float GameSeconds);
     const AOVShip* ConstructionBlocker(int32 Index) const;
     FVector CellCenter(OVBase::Cell Cell) const;
@@ -112,6 +114,7 @@ private:
         const TArray<FTransform>& Transforms, bool& bSeam) const;
     void UpdateConstructionVisuals();
     const AOVShip* BlockingShip(const OVBase::Module& Module, const FTransform* Snapped) const;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> SelectionRim;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Meshes;
     UPROPERTY() TArray<TObjectPtr<UStaticMesh>> Assets;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PortSleeves;

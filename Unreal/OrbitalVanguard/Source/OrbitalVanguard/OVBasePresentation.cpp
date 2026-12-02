@@ -349,8 +349,31 @@ float AOVBasePresentation::RemainingSeconds(int32 index) const
     return index>=0 && index<ModuleCount()?float(Build.Modules()[index].Remaining):-1.f;
 }
 
+void AOVBasePresentation::HighlightModule(int32 index)
+{
+    auto* mesh=Meshes.IsValidIndex(index)?Meshes[index].Get():nullptr;
+    if(SelectionRim && SelectionRim->GetAttachParent()==mesh && mesh) return;
+    if(SelectionRim){SelectionRim->DestroyComponent();SelectionRim=nullptr;}
+    if(!mesh || !mesh->GetStaticMesh()) return;
+    auto* surface=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Presentation/Base/M_SelectionRim.M_SelectionRim"));
+    if(!surface) return;
+    SelectionRim=NewObject<UStaticMeshComponent>(this);
+    SelectionRim->SetupAttachment(mesh);
+    SelectionRim->SetStaticMesh(mesh->GetStaticMesh());
+    SelectionRim->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    SelectionRim->SetCastShadow(false);
+    SelectionRim->SetCanEverAffectNavigation(false);
+    SelectionRim->SetReverseCulling(true);
+    const FVector origin=mesh->GetStaticMesh()->GetBounds().Origin;
+    SelectionRim->SetRelativeScale3D(FVector(1.026));
+    SelectionRim->SetRelativeLocation(-.026*origin);
+    for(int slot=0;slot<mesh->GetNumMaterials();++slot)SelectionRim->SetMaterial(slot,surface);
+    SelectionRim->RegisterComponent();
+}
+
 void AOVBasePresentation::RefreshMeshes()
 {
+    HighlightModule(INDEX_NONE);
     RouteTarget.Reset();
     Route.clear();
     for(auto& fixture:BayFixtures)fixture->DestroyComponent();

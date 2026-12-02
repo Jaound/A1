@@ -1368,7 +1368,7 @@ void AOVHUD::ResetPlaySessionUI()
  BasePresentation=nullptr; BaseInspect=INDEX_NONE; BasePick=0; BaseLayer=BaseTurns=0; BaseNotice.Reset();
  BaseWindowOrder.Reset(); BaseDragWindow=INDEX_NONE;
  for(auto& Window:BaseWindows) Window=FBaseWindow{};
- BasePage=BaseRemoval=0; BaseRouteCell.Reset(); bBaseAutoConnect=false;
+ BaseCrewVessel.Invalidate(); BaseTreeScroll=BaseOpsPage=0; BasePage=BaseRemoval=0; BaseRouteCell.Reset(); bBaseAutoConnect=false;
  bChoosingTransport=bChoosingTransfer=bAircraftOnly=false;BoardingSelection.Reset();PendingBay=0;BoardingOrigin.Reset();BoardingShuttle.Reset();
  bChoosingJump=false;bPauseMenu=false;bDebriefDismissed=false;
  CloseTitleScreen();

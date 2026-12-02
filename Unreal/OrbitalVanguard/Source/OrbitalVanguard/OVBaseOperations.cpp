@@ -480,6 +480,7 @@ void AOVBasePresentation::AdvanceOperations(float seconds)
     for(auto& o:Orders){
         const int i=ModuleIndex(o.Facility);if(o.Phase==EOVBayPhase::Field || o.Phase==EOVBayPhase::Queued)continue;
         if(!IsModuleConnected(i)||(o.RefitYard && !IsModuleConnected(ModuleIndex(o.RefitYard)))){o.Wait=TEXT("코어 연결 대기");continue;}
+        o.ExitBlocker.Reset();
         o.Wait.Reset();
         auto* s=o.Ship.Get();FVector in,out;BayPath(i,in,out,o.LateralCm);const auto dir=(out-in).GetSafeNormal();
         if(o.Phase==EOVBayPhase::Building){
@@ -492,11 +493,12 @@ void AOVBasePresentation::AdvanceOperations(float seconds)
         if(!s||s->Systems->bWrecked){o.Wait=TEXT("함선 손실");continue;}
         if(o.Phase==EOVBayPhase::Ready || o.Phase==EOVBayPhase::Departing){
             const FVector from=o.Phase==EOVBayPhase::Ready?in:s->GetActorLocation();
-            for(const AOVShip* other:pc->Ships){
+            for(AOVShip* other:pc->Ships){
                 if(!IsValid(other) || other==s || other->IsHidden())continue;
                 const FVector closest=FMath::ClosestPointOnSegment(other->GetActorLocation(),from,out);
                 const double radius=OVCalibration::GetHullWorldHalfExtent(other->HullDefinitionId).Size()+OVCalibration::GetHullWorldHalfExtent(o.Hull).Size();
                 if(FVector::DistSquared(other->GetActorLocation(),closest)<radius*radius){
+                    o.ExitBlocker=other;
                     o.Wait=FString::Printf(TEXT("출구 차단 · %s 이동 필요"),*other->ShipName);
                     break;
                 }

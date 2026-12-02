@@ -864,3 +864,7 @@ SSD 작업본의 시작 커밋은 `e8bb100`이다. 기존 HUD·프리뷰·설정
 하단 운영·건설·연구·저장을 각각 열고 닫을 수 있다. 처음 열면 해당 버튼 위에 창을 띄우고 이동·크기·핀·최소화를 지원한다. 건설 6개 범주와 원본 FBX 19종의 사시도 카드를 연결했다. 카드는 RenderBaseCatalog.py와 ImportBaseCatalog.py로 다시 생성할 수 있다. Win64 Development Editor와 게임 빌드가 통과했다. 앞선 기지 4단계 PIE 142개와 C++ 170개 통과 기록을 확인했다. 이 변경의 최종 검사와 패키지 조작은 BaseTrial4 검증 기록에서 확인한다.
 
 최종 기지 PIE 153/153, Win64 Development 패키징 및 커밋 대상 소스 격리 에디터 빌드 통과. 시험장 실행 옵션은 `-OVPlayScene=BaseTrial`이다.
+
+### 2026-12-02 기지 연구 계통도와 시설별 조작
+
+연구소 한 동 제한, 실제 기술 선행 관계를 사용하는 수평 연구 계통도, 배타적인 하단 메뉴, 개별 시설 창과 흰색 선택 윤곽을 구현했다. 변경은 OVBaseBuildState, OVBaseOperations, OVBasePresentation, OVHUDBase, OVController와 선택 재질에 있다. 에디터·게임·격리된 에디터 빌드, PIE 162/162, Windows Development 패키징과 시험장 실행을 확인했다. 패키지에서 휠 이동과 윤곽 시인성 직접 확인이 남았다. 실행 위치와 범위는 docs/validation/BaseTrial4/README.md에 있다.

@@ -52,6 +52,11 @@ def run():
         check(name,result)
 
     verify("시험 조선소·도크·연구소 배치",station.prepare_operations_trial())
+    station.set_editor_property("unlimited_construction",True)
+    station.set_editor_property("ignore_placement",True)
+    check("연구소 두 번째 설치 차단 · 개발 우회 포함",not station.reserve_module("Research",u.IntVector(8,8,0),0))
+    station.set_editor_property("unlimited_construction",False)
+    station.set_editor_property("ignore_placement",False)
     check("세 운영 시설 코어 연결",all(station.is_module_connected(i) for i in (2,4,6)))
     stock=station.common_stock()
     verify("연구 예약",station.queue_research(1))
@@ -346,15 +351,16 @@ def run():
             yield
         check(label, predicate())
 
-    for tab,marker in (("BaseOperations","BaseTrialOps"),("BaseResearch","BaseResearchStart"),("BaseBuild","BaseGroup_2"),("BaseFiles","BaseSave")):
+    for tab,marker in (("BaseOperations","BaseInspectNext"),("BaseResearch","BaseResearchStart"),("BaseBuild","BaseGroup_2"),("BaseFiles","BaseSave")):
         hud.execute_ui_action(tab)
         yield from expect_panel(tab+" 열기", lambda: visible(marker))
         hud.execute_ui_action(tab)
         yield from expect_panel(tab+" 다시 누르면 닫기", lambda: not visible(marker))
 
     hud.execute_ui_action("BaseOperations")
+    hud.execute_ui_action("BaseCore")
     hud.execute_ui_action("BaseBuild")
-    yield from expect_panel("운영·건설 동시 열기",lambda: visible("BaseWin0_Close") and visible("BaseWin1_Close"))
+    yield from expect_panel("하단 메뉴 교체·건물 전용 창 유지",lambda: not visible("BaseWin0_Close") and visible("BaseWin1_Close") and visible("BaseWin5_Close"))
     for category,ids in enumerate(((0,1,2),(3,12),(4,6,7,8),(5,9,10,11),(13,14,15),(16,17,18))):
         hud.execute_ui_action(f"BaseWin1_BaseGroup_{category}")
         cards = {f"BaseWin1_BaseCatalog_{i}" if i else "BaseWin1_BaseCore" for i in ids}
@@ -366,9 +372,28 @@ def run():
     yield from expect_panel("하단 건설로 최소화 복원",lambda: visible("BaseGroup_2"))
     hud.execute_ui_action("BaseWin1_Pin")
     hud.execute_ui_action("BaseBuild")
-    yield from expect_panel("핀 창 닫기·운영 유지",lambda: not visible("BaseWin1_Close") and visible("BaseWin0_Close"))
+    yield from expect_panel("핀 창 닫기·건물 선택 유지",lambda: not visible("BaseWin1_Close") and visible("BaseWin5_Close"))
+    hud.execute_ui_action("BaseWin5_Close")
+    hud.execute_ui_action("BaseResearch")
+    yield from expect_panel("계통도 시작 열과 연구 세부",lambda: visible("BaseTech_1") and visible("BaseResearchStart"))
+    for _ in range(3): hud.execute_ui_action("BaseTreeRight")
+    yield from expect_panel("가로 이동 · 최종 기술 접근",lambda: visible("BaseTech_13") and not visible("BaseTech_1"))
+    hud.execute_ui_action("BaseTech_13")
+    for _ in range(3): hud.execute_ui_action("BaseTreeLeft")
+    yield from expect_panel("계통도 첫 열 복귀",lambda: visible("BaseTech_1") and not visible("BaseTech_13"))
     hud.execute_ui_action("BaseOperations")
-    yield from expect_panel("마지막 창 닫고 전장 복귀",lambda: not visible("BaseWin0_Close"))
+    yield from expect_panel("연구에서 운영으로 단일 전환",lambda: visible("BaseWin0_Close") and not visible("BaseWin2_Close"))
+
+    assert pc.start_play_scenario("BaseTrial")
+    station=base()
+    station.set_editor_property("unlimited_construction", True)
+    station.set_editor_property("ignore_placement", True)
+    loc=u.IntVector(8,6,0)
+    check("첫 연구소 공사 예약",station.reserve_module("Research",loc,0))
+    check("공사 중에도 한 동",not station.reserve_module("Research",u.IntVector(-8,6,0),0))
+    check("연구소 공사 상태 저장 복원",ok(station.save_trial()) and ok(station.load_trial()))
+    check("복원 뒤 중복 예약 거부",not station.reserve_module("Research",u.IntVector(-8,6,0),0))
+    check("공사 취소 뒤 다시 설치",station.cancel_construction(1) and station.reserve_module("Research",loc,0))
 
 def tick(_):
     try:

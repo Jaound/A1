@@ -80,3 +80,14 @@ SSD 프로젝트 루트(`I:/2026_2/GDD/A1/Unreal/OrbitalVanguard`)에서 UE 5.8.
 - `ValidateBaseStage4.py` PIE **153/153**. 네 창의 열기·닫기, 6개 범주의 정확한 19개 카드, 운영·건설 동시 표시, 최소화 복원, 핀 창 닫기와 나머지 창 유지, 접안 경합과 기존 명령 유지 포함. Slate 갱신이 늦으면 화면 결과를 제한 시간 안에서 기다린다.
 - 같은 개발 작업본의 하단 카드 변경 전 C++ 자동 검사 **170/170**(경고 포함 50). 카드 변경 후에는 위 PIE 검사를 실행했다.
 - Windows Development `BuildCookRun -cook -iterate -map=ControlRange -stage -pak -iostore -archive` 성공. `OrbitalVanguard-Playtests/BaseInterface-20261202/Windows/OrbitalVanguard.exe -OVPlayScene=BaseTrial`로 바로 진입한다. 패키지 게임 실행 파일 SHA-256은 빌드 산출물과 일치했다.
+
+### 시설 선택과 연구 계통도 (2026-12-02)
+
+기지에서 하단 **연구**를 누른다. 연구 창 위에서 휠을 내리면 후속 기술, 올리면 선행 기술이 보인다. 이전·다음 버튼도 사용할 수 있다. 기술을 선택하면 조건과 비용·시간을 확인하고 연구를 예약할 수 있다. 연구소는 기지당 한 동이며 예약한 공사도 한 동으로 계산한다. 공사 취소 후 다시 설치할 수 있다. 이미 복수 연구소가 있는 과거 세션은 불러올 때 건물을 보존한다.
+
+하단 운영·건설·연구·저장은 한 번에 하나를 연다. 전장의 시설을 선택하면 별도의 개별 창과 흰색 선택 윤곽을 사용한다.
+
+- Win64 Development Editor·Game과 커밋 대상 소스만 복원한 별도 Editor 빌드 통과.
+- `Tools/ValidateBaseStage4.py` 에디터 PIE 162/162 통과. 연구소 예약·취소·저장 불러오기, 하단 메뉴 전환, 기존 조선·접안 검사 포함.
+- Windows Development 패키징 및 시험장 실행 확인. 실행 파일은 `OrbitalVanguard-Playtests/BaseResearchTree-20261202/Windows/OrbitalVanguard.exe`, 실행 옵션은 `-OVPlayScene=BaseTrial`.
+- 패키지 실제 화면에서 코어·초계함·하단 메뉴가 보이는 초기 화면을 확인했다. 입력 검증 시 창이 최소화되어 실제 휠 스크롤과 선택 윤곽의 시인성은 미검증이다.
