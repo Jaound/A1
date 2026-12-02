@@ -85,7 +85,7 @@ inline constexpr StorageRule Warehouses[] = {
     {2,{12000,2800,500},{500,80,0},90,Technology::StorageII},
     {3,{22000,4500,750},{1200,250,20},120,Technology::StorageIII}
 };
-struct TechnologyRule { const wchar_t* Name; int CoreTier; Technology Prior; };
+struct TechnologyRule { const wchar_t* Name; int CoreTier; Technology Prior; Technology AdditionalPrior=Technology::None; };
 inline constexpr TechnologyRule Technologies[] = {
     {L"없음",1,Technology::None}, {L"기지공학 II",1,Technology::None},
     {L"기지공학 III",2,Technology::EngineeringII}, {L"기지공학 IV",3,Technology::EngineeringIII},
@@ -93,8 +93,8 @@ inline constexpr TechnologyRule Technologies[] = {
     {L"초대형 함체",4,Technology::HullLarge}, {L"창고 증설 II",2,Technology::None},
     {L"창고 증설 III",3,Technology::StorageII},
     {L"중형 지원함",2,Technology::HullMedium},{L"항공 운용",3,Technology::HullLarge},
-    {L"일반 미사일",2,Technology::EngineeringII},{L"전략 미사일 함체",3,Technology::HullLarge},
-    {L"복합 항공함체",4,Technology::HullSuperheavy}
+    {L"일반 미사일",2,Technology::EngineeringII},{L"전략 미사일 함체",3,Technology::HullLarge,Technology::Missile},
+    {L"복합 항공함체",4,Technology::HullSuperheavy,Technology::Aviation}
 };
 inline constexpr Resources CoreCapacity{6000,1000,100};
 
@@ -243,8 +243,7 @@ public:
         if (tech <= Technology::None || tech >= Technology::Count) return false;
         const auto& rule = Technologies[static_cast<int>(tech)];
         if (CoreTier() < rule.CoreTier || !HasTechnology(rule.Prior)) return false;
-        if ((tech==Technology::Strategic && !HasTechnology(Technology::Missile)) ||
-            (tech==Technology::CombinedAir && !HasTechnology(Technology::Aviation))) return false;
+        if (!HasTechnology(rule.AdditionalPrior)) return false;
         Research |= 1u << static_cast<int>(tech);
         return true;
     }

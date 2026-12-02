@@ -54,9 +54,9 @@ constexpr int TreeLeft=220, TreeRight=810, TreeStride=165, TreeNodeWidth=143;
 constexpr int TechCount=static_cast<int>(OVBase::Technology::Count);
 int TechDepth(int id)
 {
-    int depth=0;
-    while((id=static_cast<int>(OVBase::Technologies[id].Prior))!=0) ++depth;
-    return depth;
+    if(!id) return -1;
+    const auto& rule=OVBase::Technologies[id];
+    return 1+FMath::Max(TechDepth(int(rule.Prior)),TechDepth(int(rule.AdditionalPrior)));
 }
 int MaxTreeScroll()
 {
@@ -220,12 +220,21 @@ bool AOVHUD::InspectBaseAt(FVector2D pixel)
 {
     const int index=ModuleAtPixel(pixel);
     if (index==INDEX_NONE) return false;
+    InspectBaseModule(index);
+    return true;
+}
+
+void AOVHUD::InspectBaseModule(int32 index)
+{
     BaseInspect=index;
+    BaseRemoval=0;
+    BaseLabPage=0;
+    BaseHullChoice=0;
     BaseNotice.Reset();
     BaseBerthChoice=0;
+    BaseDockVessel.Invalidate();
     bBaseShipCommands=false;
     OpenBaseWindow(5);
-    return true;
 }
 
 void AOVHUD::DeselectBaseBuilding()
@@ -391,15 +400,63 @@ bool AOVHUD::HandleBaseAction(FName action)
         TArray<FOVBayOrder*> found;
         for(auto& o:BasePresentation->Orders)
             if(BasePresentation->ModuleIndex(o.Facility)==BaseInspect)found.Add(&o);
+        if(BasePresentation->IsDock(BaseInspect)){
+            for(auto* order:found) if(order->Id==BaseDockVessel) return order;
+            return nullptr;
+        }
         return found.IsEmpty()?nullptr:found[BaseBerthChoice%found.Num()];
     };
     const FString command=action.ToString();
     if(command.StartsWith(TEXT("BaseFacility_"))){
         const int index=BasePresentation->ModuleIndex(FCString::Atoi(*command.Mid(13)));
-        if(index>=0){BaseInspect=index;BaseBerthChoice=0;BaseRemoval=0;OpenBaseWindow(5);}
+        if(index>=0){
+            InspectBaseModule(index);
+            if(tagged.StartsWith(TEXT("BaseWin0_")) && pc){
+                pc->bFollow=false;
+                pc->CameraFocus=BasePresentation->ModuleCenter(index);
+                pc->UpdateCamera();
+            }
+        }
         return true;
     }
+    if(action==TEXT("BaseLocate") && pc && BaseInspect>=0 && BaseInspect<BasePresentation->ModuleCount()){
+        pc->bFollow=false;
+        pc->CameraFocus=BasePresentation->ModuleCenter(BaseInspect);
+        pc->UpdateCamera();
+        return true;
+    }
+    if(command.StartsWith(TEXT("BaseBerthPick_"))){
+        FGuid chosen;
+        if(FGuid::ParseExact(command.Mid(14),EGuidFormats::Digits,chosen)){
+            int slot=0;
+            for(const auto& order:BasePresentation->Orders){
+                if(BasePresentation->ModuleIndex(order.Facility)!=BaseInspect) continue;
+                if(order.Id==chosen){BaseDockVessel=chosen;BaseBerthChoice=slot;break;}
+                ++slot;
+            }
+        }
+        return true;
+    }
+    if(action==TEXT("BaseOpsFilter")){bBaseAllFacilities=!bBaseAllFacilities;BaseOpsPage=0;return true;}
     if(action==TEXT("BaseOpsNext")){++BaseOpsPage;return true;}
+    if(action==TEXT("BaseLabPage")){++BaseLabPage;return true;}
+    if(action==TEXT("BaseLabTree") || command.StartsWith(TEXT("BaseLabJob_"))){
+        if(command.StartsWith(TEXT("BaseLabJob_"))){
+            const int tech=FCString::Atoi(*command.Mid(11));
+            if(tech<=0 || tech>=TechCount) return true;
+            BaseTechChoice=tech;
+            BaseTreeScroll=FMath::Clamp(TechDepth(tech)*TreeStride,0,MaxTreeScroll());
+        }
+        OpenBaseWindow(2);
+        return true;
+    }
+    if(action==TEXT("BaseConstructionShip") && pc){
+        if(auto* ship=BasePresentation->ConstructionBlocker(BaseInspect)){
+            pc->SelectShip(ship); pc->CameraFocus=ship->GetActorLocation(); pc->UpdateCamera();
+            bBaseShipCommands=true; DeselectBaseBuilding();
+        }
+        return true;
+    }
     if(action==TEXT("BaseBlocker")){
         for(const auto& order:BasePresentation->Orders)
             if(BasePresentation->ModuleIndex(order.Facility)==BaseInspect && order.ExitBlocker.IsValid() && pc){
@@ -437,7 +494,7 @@ bool AOVHUD::HandleBaseAction(FName action)
     else if(action==TEXT("BaseYardPage"))BaseBerthChoice+=3;
     else if(action==TEXT("BaseTrialOps")) {BasePresentation->PrepareOperationsTrial();BaseNotice=BasePresentation->OperationStatus();}
     else if(action==TEXT("BaseInspectNext")){
-        OpenBaseWindow(5); BaseInspect=(BaseInspect+1)%BasePresentation->ModuleCount(); BaseBerthChoice=0;BaseRemoval=0;
+        InspectBaseModule((BaseInspect+1)%BasePresentation->ModuleCount());
     }
     else if(action==TEXT("BaseAcademyRoster")&&BaseInspect>=0&&BaseInspect<BasePresentation->ModuleCount()&&build.Modules()[BaseInspect].Type==OVBase::Kind::Academy&&BasePresentation->IsModuleConnected(BaseInspect)){
         ToggleBaseView();ExecuteUIAction(TEXT("HeroPanel"));
@@ -465,8 +522,16 @@ bool AOVHUD::HandleBaseAction(FName action)
         } else BaseNotice=TEXT("먼저 정박함을 선택하세요.");
     }
     else if(action==TEXT("BaseRoomsRefit")){if(auto* o=selectedOrder())BasePresentation->RefitFacilities(o->Id);BaseNotice=BasePresentation->OperationStatus();}
+    else if(command.StartsWith(TEXT("BaseHullPick_"))){
+        const int choice=hulls.IndexOfByKey(FName(*command.Mid(13)));
+        if(choice!=INDEX_NONE) BaseHullChoice=choice;
+    }
+    else if(action==TEXT("BaseHullPage") && !hulls.IsEmpty()) BaseHullChoice=(BaseHullChoice/4*4+4)%hulls.Num();
     else if(action==TEXT("BaseHullNext"))++BaseHullChoice;
-    else if(action==TEXT("BaseBerthNext"))++BaseBerthChoice;
+    else if(action==TEXT("BaseBerthNext")){
+        auto ids=BasePresentation->FacilityOrders(BaseInspect);
+        if(!ids.IsEmpty()) BaseDockVessel=ids[(ids.IndexOfByKey(BaseDockVessel)+1)%ids.Num()];
+    }
     else if(action==TEXT("BaseOrderHull")&&!hulls.IsEmpty()){BasePresentation->OrderHull(BaseInspect,hulls[BaseHullChoice%hulls.Num()]);BaseNotice=BasePresentation->OperationStatus();}
     else if(action==TEXT("BaseBerthSelected")){BasePresentation->DockVessel(BaseInspect,pc?pc->Selected:nullptr);BaseNotice=BasePresentation->OperationStatus();}
     else if(action==TEXT("BaseBayLaunch")||action==TEXT("BaseBayRepair")||action==TEXT("BaseBayRefit")){
@@ -519,7 +584,7 @@ bool AOVHUD::HandleBaseAction(FName action)
     }
     else if (action==TEXT("BaseCore"))
     {
-        OpenBaseWindow(5); BaseInspect=0; BaseRemoval=0; BasePick=0; BaseRouteCell.Reset();
+        InspectBaseModule(0); BasePick=0; BaseRouteCell.Reset();
     }
     else if (action==TEXT("BaseInspect"))
     {
@@ -552,6 +617,10 @@ bool AOVHUD::HandleBaseAction(FName action)
     }
     else if (action==TEXT("BaseRemoveConfirm") && BaseInspect>=0 && BaseRemoval)
     {
+        if(BaseRemoval==2 && BasePresentation->InService(BaseInspect)){
+            BaseNotice=TEXT("진행 중인 작업을 마치고 점유 함선을 출격시켜 주세요.");
+            return true;
+        }
         const bool cancel=BaseRemoval==1;
         const auto preview=build.InspectRemoval(BaseInspect,cancel);
         const bool removed=cancel?BasePresentation->CancelConstruction(BaseInspect):BasePresentation->DemolishModule(BaseInspect);
@@ -652,6 +721,19 @@ void AOVHUD::UpdateBaseView()
         if(BaseWindowAt(mouse)==2 && !BaseWindows[2].bMinimized){
             const int wheel=int(pressed(EKeys::MouseScrollDown))-int(pressed(EKeys::MouseScrollUp));
             BaseTreeScroll=FMath::Clamp(BaseTreeScroll+wheel*72,0,MaxTreeScroll());
+        }else if(BaseWindowAt(mouse)==5 && !BaseWindows[5].bMinimized && !BaseRemoval && BaseInspect>=0 && BaseInspect<BasePresentation->ModuleCount()){
+            auto& window=BaseWindows[5];
+            const float scale=FMath::Min((window.Size.X-5)/495.,(window.Size.Y-38)/429.);
+            const auto local=(mouse-window.Position-FVector2D(0,32))/scale+FVector2D(0,60);
+            const int wheel=int(pressed(EKeys::MouseScrollDown))-int(pressed(EKeys::MouseScrollUp));
+            const auto kind=BasePresentation->Build.Modules()[BaseInspect].Type;
+            if(wheel && local.X>=228 && local.Y>=279 && local.Y<445 && OVBase::Def(kind).YardBay){
+                const int count=BasePresentation->FacilityOrders(BaseInspect).Num();
+                BaseBerthChoice=3*FMath::Clamp(BaseBerthChoice/3+wheel,0,FMath::Max(0,(count-1)/3));
+            }else if(wheel && local.X<214 && local.Y>=277 && local.Y<407 && BasePresentation->IsDock(BaseInspect)){
+                const auto ids=BasePresentation->FacilityOrders(BaseInspect);
+                if(!ids.IsEmpty()) BaseDockVessel=ids[FMath::Clamp(ids.IndexOfByKey(BaseDockVessel)+wheel,0,ids.Num()-1)];
+            }
         }
         if (BaseDragWindow!=INDEX_NONE)
         {
@@ -719,7 +801,7 @@ void AOVHUD::DrawBaseView()
         for(const auto& order:BasePresentation->Orders) if(BasePresentation->ModuleIndex(order.Facility)==BaseInspect && order.ExitBlocker.IsValid()){
             const FVector pos=order.ExitBlocker->GetActorLocation();
             line(out,pos,FLinearColor::Yellow,2);
-            if(project(pos,pt))DrawText(TEXT("출구 차단 · ")+order.ExitBlocker->ShipName,FLinearColor::Yellow,pt.X,pt.Y,OVTypography::Font(EOVTextRole::Button));
+            if(project(pos,pt))DrawText(TEXT("출입로 차단 · ")+order.ExitBlocker->ShipName,FLinearColor::Yellow,pt.X,pt.Y,OVTypography::Font(EOVTextRole::Button));
             break;
         }
     }
@@ -1003,17 +1085,20 @@ void AOVHUD::DrawBaseWindow(int32 id,int32 priority)
             if(build.HasTechnology(tech)) return TEXT("완료");
             for(const auto& job:BasePresentation->Science) if(job.Tech==i)
                 return &job==&BasePresentation->Science[0]?TEXT("진행 중"):TEXT("대기");
-            if(!build.HasTechnology(rule.Prior)) return TEXT("선행 연구 필요");
+            if(!build.HasTechnology(rule.Prior) || !build.HasTechnology(rule.AdditionalPrior)) return TEXT("선행 연구 필요");
             if(build.CoreTier()<rule.CoreTier) return TEXT("코어 증설 필요");
             if(lab==INDEX_NONE) return TEXT("연구소 필요");
             const auto& module=build.Modules()[lab];
             if(module.Remaining>0 || !BasePresentation->IsModuleConnected(lab)) return TEXT("연구소 가동 대기");
             if(module.Level<rule.CoreTier) return TEXT("연구소 증설 필요");
+            if(!build.Available().Covers(BasePresentation->ResearchPrice(i))) return TEXT("연구 자원 부족");
             return TEXT("연구 가능");
         };
         label(selected.Name,AccentColor,12,74,heading);
         label(state(BaseTechChoice),FLinearColor::White,12,106,body);
-        label(FString::Printf(TEXT("선행 · %s"),TechnologyName(selected.Prior)),FLinearColor::White,12,140,body);
+        label(FString::Printf(TEXT("선행 · %s"),TechnologyName(selected.Prior)),FLinearColor::White,12,132,body);
+        if(selected.AdditionalPrior!=OVBase::Technology::None)
+            label(FString::Printf(TEXT("      + %s"),TechnologyName(selected.AdditionalPrior)),FLinearColor::White,12,150,body);
         label(FString::Printf(TEXT("코어 %s · 연구소 %s"),roman[selected.CoreTier-1],roman[selected.CoreTier-1]),FLinearColor::White,12,168,body);
         label(ResourceText(BasePresentation->ResearchPrice(BaseTechChoice)),AccentColor,12,197,body);
         label(FString::Printf(TEXT("연구 시간 %.0f초"),BasePresentation->ResearchSeconds(BaseTechChoice)),FLinearColor::White,12,224,body);
@@ -1023,14 +1108,21 @@ void AOVHUD::DrawBaseWindow(int32 id,int32 priority)
             label(OVBase::Technologies[job.Tech].Name,AccentColor,12,310,heading);
             label(FString::Printf(TEXT("%.0f초 남음 · 대기 %d건"),job.Time,BasePresentation->Science.Num()-1),FLinearColor::White,12,341,body);
         }
+        const auto tech=static_cast<OVBase::Technology>(BaseTechChoice);
+        label(TEXT("선택 기술의 해금 효과"),AccentColor,12,361,heading);
+        static TMap<int32,FString> effects;
+        if(!effects.Contains(BaseTechChoice)) effects.Add(BaseTechChoice,BasePresentation->ResearchEffect(tech));
+        const FString& effect=effects.FindChecked(BaseTechChoice);
+        DrawText(FitLabel(body,effect,562),FLinearColor::White,px(TreeLeft),py(361),body,factor);
         label(TEXT("연구 계통도"),AccentColor,TreeLeft,68,heading);
         // Fixed lanes keep sister projects apart; the rules determine every link and column.
         constexpr int lanes[]={0,1,0,0,2,2,2,5,5,3,1,4,3,2};
         static_assert(UE_ARRAY_COUNT(lanes)==TechCount);
         const auto nodeX=[&](int i){return float(TreeLeft+4+TreeStride*TechDepth(i)-BaseTreeScroll);};
         const auto nodeY=[&](int i){return 113.f+lanes[i]*44.f;};
-        for(int i=1;i<TechCount;++i){
-            const int parent=static_cast<int>(OVBase::Technologies[i].Prior);
+        for(int i=1;i<TechCount;++i)
+        for(auto prior:{OVBase::Technologies[i].Prior,OVBase::Technologies[i].AdditionalPrior}){
+            const int parent=static_cast<int>(prior);
             if(!parent) continue;
             const float x1=nodeX(parent)+TreeNodeWidth, x2=nodeX(i), mid=(x1+x2)*.5f;
             if(x2<TreeLeft || x1>TreeRight) continue;
@@ -1066,6 +1158,10 @@ void AOVHUD::DrawBaseWindow(int32 id,int32 priority)
         button(TEXT("BaseFunded"),build.Charges()?TEXT("비용 시험 끄기"):TEXT("비용 시험 켜기"),12,242,190,build.Charges());
         button(TEXT("BaseFill"),TEXT("시험 자원 채우기"),12,276,190);
         button(TEXT("BaseTrialOps"),TEXT("시험 · 운영 편성 준비"),12,310,190);
+        if(BaseWindowOrder.Contains(5) && BasePresentation->IsDock(BaseInspect) &&
+            BasePresentation->Orders.ContainsByPredicate([&](const auto& o){return o.Id==BaseDockVessel &&
+                o.Facility==build.Modules()[BaseInspect].Id && o.Phase==EOVBayPhase::Berthed;}))
+            button(TEXT("BaseDamageExercise"),TEXT("선택 정박함에 시험 손상"),12,382,190);
         button(TEXT("BaseResearchMode"),bBaseInstantResearch?TEXT("즉시 연구 켜짐"):TEXT("즉시 연구 꺼짐"),12,344,190,bBaseInstantResearch);
         label(TEXT("코어·연구소는 각 한 동"),FLinearColor::White,12,218,body);
     }
@@ -1078,20 +1174,34 @@ void AOVHUD::DrawBaseWindow(int32 id,int32 priority)
     }
     else if(id==0)
     {
-        label(TEXT("시설 현황"),AccentColor,right,66,heading);
-        const int pages=FMath::Max(1,(BasePresentation->ModuleCount()+5)/6);
-        BaseOpsPage%=pages;
-        for(int n=0;n<6;++n){
-            const int index=BaseOpsPage*6+n;
-            if(index>=BasePresentation->ModuleCount()) break;
+        label(bBaseAllFacilities?TEXT("모든 시설"):TEXT("조치와 출격 대기"),AccentColor,right,66,heading);
+        button(TEXT("BaseOpsFilter"),bBaseAllFacilities?TEXT("주의 시설만"):TEXT("모든 시설"),12,178,190);
+        struct FacilityRow { int Index; FString State; int Priority; };
+        TArray<FacilityRow> rows;
+        const auto network=build.Network(false);
+        for(int index=0;index<BasePresentation->ModuleCount();++index){
             const auto& m=build.Modules()[index];
-            FString status=m.Remaining>0?TEXT("공사 중"):!BasePresentation->IsModuleConnected(index)?TEXT("단절"):TEXT("가동");
-            for(const auto& order:BasePresentation->Orders) if(order.Facility==m.Id){
-                if(order.ExitBlocker.IsValid()){status=TEXT("출구 차단");break;}
-                if(order.Phase==EOVBayPhase::Ready)status=TEXT("출격 가능");
-                else if(order.Phase==EOVBayPhase::Queued && status==TEXT("가동"))status=TEXT("건조 대기");
+            FString status=m.Remaining>0?TEXT("공사 중"):TEXT("가동");
+            int priority=2;
+            if(!network[index] && OVBase::Completed(m)){status=TEXT("단절");priority=0;}
+            if(m.Remaining>0 && BasePresentation->ConstructionBlocker(index)){status=TEXT("건설 공간 차단");priority=0;}
+            for(const auto& order:BasePresentation->Orders){
+                if(order.Facility!=m.Id) continue;
+                if(order.ExitBlocker.IsValid()){status=TEXT("출입로 차단");priority=0;break;}
+                if(priority>0 && order.Phase==EOVBayPhase::Queued && !order.Wait.IsEmpty()){
+                    status=order.Wait;priority=0;
+                }else if(priority>1 && order.Phase==EOVBayPhase::Ready){status=TEXT("출격 가능");priority=1;}
             }
-            button(FName(*FString::Printf(TEXT("BaseFacility_%d"),m.Id)),FString::Printf(TEXT("%s %02d · %s"),ModuleName(m.Type),m.Id,*status),right,99+n*41,246);
+            if(bBaseAllFacilities || priority<2) rows.Add({index,MoveTemp(status),priority});
+        }
+        rows.StableSort([](const FacilityRow& a,const FacilityRow& b){return a.Priority<b.Priority;});
+        const int pages=FMath::Max(1,FMath::DivideAndRoundUp(rows.Num(),6));
+        BaseOpsPage%=pages;
+        if(rows.IsEmpty()) label(TEXT("조치할 시설이 없습니다"),FLinearColor::White,right,100,body);
+        for(int n=0;n<6 && BaseOpsPage*6+n<rows.Num();++n){
+            const auto& row=rows[BaseOpsPage*6+n];
+            const auto& m=build.Modules()[row.Index];
+            button(FName(*FString::Printf(TEXT("BaseFacility_%d"),m.Id)),FString::Printf(TEXT("%s %02d · %s"),ModuleName(m.Type),m.Id,*row.State),right,99+n*41,246);
         }
         if(pages>1)button(TEXT("BaseOpsNext"),FString::Printf(TEXT("%d/%d · 다음"),BaseOpsPage+1,pages),right,353,240);
         label(TEXT("기지 운영"),AccentColor,12,66,heading);
@@ -1128,8 +1238,9 @@ void AOVHUD::DrawBaseWindow(int32 id,int32 priority)
     else if (id==5 && BaseInspect>=0 && static_cast<std::size_t>(BaseInspect)<build.Modules().size())
     {
         const auto& item=build.Modules()[BaseInspect];
+        button(TEXT("BaseLocate"),TEXT("위치 보기"),right+120,158,114);
         label(FString::Printf(TEXT("%s %s"),ModuleName(item.Type),
-            item.Type==OVBase::Kind::Core || item.Type==OVBase::Kind::Storage?roman[item.Level-1]:TEXT("")),
+            item.Type==OVBase::Kind::Core || item.Type==OVBase::Kind::Storage || item.Type==OVBase::Kind::Research?roman[item.Level-1]:TEXT("")),
             FLinearColor::White,right,199,heading);
         const auto network=build.Network(false);
         bool accessible=network[BaseInspect];
@@ -1143,20 +1254,77 @@ void AOVHUD::DrawBaseWindow(int32 id,int32 priority)
             FLinearColor::White,right,227,body);
         if(!BaseCatalogAtlas)BaseCatalogAtlas=LoadObject<UTexture2D>(nullptr,TEXT("/Game/Presentation/Base/T_BaseCatalog.T_BaseCatalog"));
         const int kindIndex=static_cast<int>(item.Type);
-        if(BaseCatalogAtlas) DrawTexture(BaseCatalogAtlas,px(36),py(208),135*factor,135*factor,(kindIndex%5)/5.f,(kindIndex/5)/4.f,1.f/5,1.f/4,FLinearColor::White,BLEND_Translucent);
-        if(item.Type==OVBase::Kind::Storage){
+        if(BaseCatalogAtlas && (item.Remaining>0 || (!OVBase::Def(item.Type).YardBay && !BasePresentation->IsDock(BaseInspect)) || BaseRemoval)) DrawTexture(BaseCatalogAtlas,px(36),py(208),135*factor,135*factor,(kindIndex%5)/5.f,(kindIndex/5)/4.f,1.f/5,1.f/4,FLinearColor::White,BLEND_Translucent);
+        if(item.Remaining>0){
+            const float duration=item.UpgradeLevel?build.Upgrade(BaseInspect).Seconds:OVBase::Duration(item.Type);
+            const float fraction=duration>0?FMath::Clamp(1.f-float(item.Remaining)/duration,0.f,1.f):0.f;
+            label(FString::Printf(TEXT("%s · %d%%"),item.UpgradeLevel?TEXT("증설"):TEXT("건설"),FMath::FloorToInt(fraction*100)),AccentColor,12,93,heading);
+            rect(PanelColor,12,124,190,8);
+            rect(AccentColor,12,124,fraction*190,8);
+            if(blocker) button(TEXT("BaseConstructionShip"),TEXT("차단 함선 선택"),12,148,190);
+        }else if(item.Type==OVBase::Kind::Storage){
             label(TEXT("이 창고의 저장 용량"),AccentColor,12,92,heading);
             label(ResourceText(OVBase::Warehouses[item.Level-1].Capacity),FLinearColor::White,12,119,body);
             label(TEXT("기지 전체 여유 공간"),AccentColor,12,153,heading);
             label(ResourceText((capacity-build.Available()).Positive()),FLinearColor::White,12,181,body);
         }
-        if(item.Type==OVBase::Kind::Core){
+        else if(item.Type==OVBase::Kind::Core){
             const auto limits=build.Limits();
-            label(FString::Printf(TEXT("시설 한도 %d · 연결 %d"),limits.Facilities,limits.Links),AccentColor,12,107,body);
-            label(FString::Printf(TEXT("동시 공사 %d건"),limits.Concurrent),FLinearColor::White,12,137,body);
+            const int links=int(std::count_if(build.Modules().begin(),build.Modules().end(),[](const auto& m){return OVBase::IsLink(m.Type);}));
+            label(FString::Printf(TEXT("시설 %d/%d · 연결 %d/%d"),BasePresentation->ModuleCount()-1-links,limits.Facilities,links,limits.Links),AccentColor,12,107,body);
+            label(FString::Printf(TEXT("동시 공사 %d/%d건"),build.ActiveFacilities(),limits.Concurrent),FLinearColor::White,12,137,body);
         }
-        if(item.Type==OVBase::Kind::Research)
-            button(TEXT("BaseResearch"),TEXT("연구 계통도 열기"),12,108,190);
+        else if(item.Type==OVBase::Kind::Research){
+            const auto* job=BasePresentation->Science.FindByPredicate([&](const FOVResearchOrder& j){return j.Lab==item.Id;});
+            button(TEXT("BaseLabTree"),TEXT("연구 계통도 열기"),12,70,190);
+            if(job){
+                int waiting=0;
+                for(const auto& j:BasePresentation->Science) if(j.Lab==item.Id && &j!=job) ++waiting;
+                label(network[BaseInspect]?TEXT("현재 연구"):TEXT("재연결 시 연구 재개"),AccentColor,12,111,heading);
+                button(FName(*FString::Printf(TEXT("BaseLabJob_%d"),job->Tech)),TechnologyName(static_cast<OVBase::Technology>(job->Tech)),12,140,190);
+                label(FString::Printf(TEXT("남은 %d초 · 다음 %d건"),FMath::CeilToInt(job->Time),waiting),FLinearColor::White,12,180,body);
+                const int pages=FMath::Max(1,FMath::DivideAndRoundUp(waiting,3));
+                BaseLabPage%=pages;
+                int number=0;
+                for(const auto& j:BasePresentation->Science){
+                    if(j.Lab!=item.Id || &j==job) continue;
+                    const int row=number++;
+                    if(row/3!=BaseLabPage) continue;
+                    button(FName(*FString::Printf(TEXT("BaseLabJob_%d"),j.Tech)),
+                        FString::Printf(TEXT("대기 %d · %s"),row+1,OVBase::Technologies[j.Tech].Name),
+                        12,339+34*(row%3),190);
+                }
+                if(pages>1) button(TEXT("BaseLabPage"),TEXT("다음 연구 목록"),12,443,190);
+            }else label(TEXT("예약된 연구 없음"),FLinearColor::White,12,116,body);
+        }else if(OVBase::IsLink(item.Type)){
+            label(TEXT("연결된 이웃 시설"),AccentColor,12,70,heading);
+            int count=0;
+            const auto ports=OVBase::Ports(item);
+            for(const auto& port:ports){
+                const auto cell=port.At+port.Direction;
+                const auto neighborIt=std::find_if(build.Modules().begin(),build.Modules().end(),[&](const auto& candidate){
+                    return candidate.Id!=item.Id && OVBase::Contains(candidate,cell) && OVBase::Connected(item,candidate);
+                });
+                if(neighborIt==build.Modules().end()) continue;
+                const auto& neighbor=*neighborIt;
+                const auto d=port.Direction;
+                const TCHAR* axis=d.Z?(d.Z>0?TEXT("상"):TEXT("하")):d.X?(d.X>0?TEXT("+X"):TEXT("−X")):(d.Y>0?TEXT("+Y"):TEXT("−Y"));
+                const float rowY=count<3?100+count*33:350+(count-3)*33;
+                button(FName(*FString::Printf(TEXT("BaseFacility_%d"),neighbor.Id)),
+                    FString::Printf(TEXT("%s · %s %02d"),axis,ModuleName(neighbor.Type),neighbor.Id),12,rowY,190);
+                ++count;
+            }
+            label(FString::Printf(TEXT("연결구 %d / %d 사용"),count,int(ports.size())),FLinearColor::White,right,87,body);
+            if(!count) label(TEXT("연결된 이웃이 없습니다"),FLinearColor::White,12,105,body);
+        }else if(item.Type==OVBase::Kind::Logistics || item.Type==OVBase::Kind::Defense ||
+                 item.Type==OVBase::Kind::Shield || item.Type==OVBase::Kind::Radar){
+            const TCHAR* role=item.Type==OVBase::Kind::Logistics?TEXT("성계 간 화물 수송"):
+                item.Type==OVBase::Kind::Defense?TEXT("기지 접근 함선 방어"):
+                item.Type==OVBase::Kind::Shield?TEXT("기지 쉴드 방호"):TEXT("접근 함대 탐지");
+            label(role,AccentColor,12,89,heading);
+            label(TEXT("시설 배치 · 연결 확인 가능"),FLinearColor::White,12,125,body);
+            label(TEXT("운용 기능 준비 중"),FLinearColor::Yellow,12,153,body);
+        }
         if(!BaseRemoval && OVBase::HasBay(item.Type) && item.Type!=OVBase::Kind::Logistics && !item.Remaining){
             for(const auto& order:BasePresentation->Orders)
                 if(order.Facility==item.Id && order.ExitBlocker.IsValid()){
@@ -1167,7 +1335,17 @@ void AOVHUD::DrawBaseWindow(int32 id,int32 priority)
             const bool yard=OVBase::Def(item.Type).YardBay;
             if(yard){
                 auto hulls=BasePresentation->YardHulls(BaseInspect);if(!hulls.IsEmpty()){
-                    auto hull=hulls[BaseHullChoice%hulls.Num()];
+                    const int selected=BaseHullChoice%hulls.Num();
+                    const int first=selected/4*4;
+                    label(TEXT("건조할 함체"),AccentColor,12,215,heading);
+                    for(int n=first;n<FMath::Min(first+4,hulls.Num());++n){
+                        const float x=12+((n-first)%2)*98, y=245+((n-first)/2)*77;
+                        control(FName(*(FString(TEXT("BaseHullPick_"))+hulls[n].ToString())),FString(),px(x),py(y),93*factor,73*factor,n==selected,factor);
+                        if(auto* portrait=HullCardImage(hulls[n])) DrawTexture(portrait,px(x+15),py(y+2),63*factor,42*factor,0,0,1,1);
+                        DrawText(FitLabel(body,OVCalibration::GetHullName(hulls[n]),86),FLinearColor::White,px(x+3),py(y+47),body,factor);
+                    }
+                    if(hulls.Num()>4) button(TEXT("BaseHullPage"),FString::Printf(TEXT("다음 함체 · %d/%d"),first/4+1,FMath::DivideAndRoundUp(hulls.Num(),4)),12,405,190);
+                    auto hull=hulls[selected];
                     label(BasePresentation->ShipOffer(hull),AccentColor,right,64,body);
                     button(TEXT("BaseHullNext"),TEXT("다음 함체"),right,115,110);
                     button(TEXT("BaseOrderHull"),TEXT("건조 주문"),right+116,115,115);
@@ -1199,11 +1377,11 @@ void AOVHUD::DrawBaseWindow(int32 id,int32 priority)
                     }else if(o.Phase==EOVBayPhase::Queued){
                         title=FString::Printf(TEXT("대기 %d · %s"),waitingNumber,*title);
                         button(FName(*(TEXT("QueueCancel_")+o.Id.ToString(EGuidFormats::Digits))),TEXT("취소"),right+187,y,55);
-                        label(o.Wait,FLinearColor::Yellow,right,y+27,body);
+                        label(TEXT("미차감 · ")+o.Wait,FLinearColor::Yellow,right,y+27,body);
                     }else{
                         if(o.Phase==EOVBayPhase::Ready)
                             button(FName(*(TEXT("YardLaunch_")+o.Id.ToString(EGuidFormats::Digits))),TEXT("출격"),right+187,y,55);
-                        label(o.Wait.IsEmpty()?(o.Phase==EOVBayPhase::Ready?TEXT("출격 가능"):TEXT("출항 중")):o.Wait,AccentColor,right,y+27,body);
+                        label(o.Wait.IsEmpty()?(o.Phase==EOVBayPhase::Ready?TEXT("완성 · 출격 전까지 베이 점유"):TEXT("출항 중")):o.Wait,AccentColor,right,y+27,body);
                     }
                     if(o.Phase==EOVBayPhase::Queued)
                         button(FName(*(TEXT("YardQuote_")+o.Id.ToString(EGuidFormats::Digits))),title,right+44,y,138);
@@ -1212,16 +1390,33 @@ void AOVHUD::DrawBaseWindow(int32 id,int32 priority)
                 if(pages>1)button(TEXT("BaseYardPage"),FString::Printf(TEXT("다음 목록  %d / %d"),page+1,pages),right,447,220);
             }
             else if(!here.IsEmpty()){
-                const auto& o=*here[BaseBerthChoice%here.Num()];
+                int selected=here.IndexOfByPredicate([&](const auto* row){return row->Id==BaseDockVessel;});
+                if(selected==INDEX_NONE){selected=0; BaseDockVessel=here[0]->Id;}
+                BaseBerthChoice=selected;
+                const int first=selected/3*3;
+                label(TEXT("접안 함선"),AccentColor,12,248,heading);
+                for(int n=first;n<FMath::Min(first+3,here.Num());++n){
+                    const auto& row=*here[n];
+                    const FString name=row.Ship.IsValid()?row.Ship->ShipName:OVCalibration::GetHullName(row.Hull);
+                    button(FName(*(FString(TEXT("BaseBerthPick_"))+row.Id.ToString(EGuidFormats::Digits))),
+                        FString::Printf(TEXT("%02d · %s"),row.Berth+1,*name),12,278+(n-first)*43,190,n==selected);
+                }
+                const auto& o=*here[selected];
                 const TCHAR* phases[]={TEXT("건조"),TEXT("출항 대기"),TEXT("출항"),TEXT("함대"),TEXT("접근"),TEXT("진입"),TEXT("정박"),TEXT("수리"),TEXT("개조")};
-                FString status=OVCalibration::GetHullName(o.Hull)+TEXT(" · ")+phases[int(o.Phase)];
+                FString status=(o.Ship.IsValid()?o.Ship->ShipName:OVCalibration::GetHullName(o.Hull))+TEXT(" · ")+phases[int(o.Phase)];
+                if(o.Total>0 && (o.Phase==EOVBayPhase::Repairing || o.Phase==EOVBayPhase::Refitting)){
+                    rect(PanelColor,right,333,220,4);
+                    rect(AccentColor,right,333,220*FMath::Clamp(1.f-o.Time/o.Total,0.f,1.f),4);
+                }
                 if(o.Time>0)status+=FString::Printf(TEXT(" %.0f초"),o.Time);
                 label(status,FLinearColor::White,right,283,body);
-                label(o.Wait.IsEmpty()?BasePresentation->ServiceQuote(o):o.Wait,FLinearColor::Yellow,right,308,body);
+                const FString reason=o.Phase==EOVBayPhase::Returning && CastChecked<AOVController>(PlayerOwner)->bSimulationPaused?
+                    TEXT("접안 예약 · 재개하면 이동"):(o.Wait.IsEmpty()?BasePresentation->ServiceQuote(o):o.Wait);
+                label(reason,FLinearColor::Yellow,right,308,body);
                 button(TEXT("BaseBerthNext"),TEXT("다음 함선"),right,338,106);
                 if(o.Phase==EOVBayPhase::Ready||o.Phase==EOVBayPhase::Berthed)button(TEXT("BaseBayLaunch"),TEXT("출격"),right+114,338,110);
                 if(o.Phase==EOVBayPhase::Berthed){
-                    button(TEXT("BaseDamageExercise"),TEXT("시험 · 손상 부여"),12,434,190);
+
                     button(TEXT("BaseRoomsRefit"),TEXT("시설 재배치 · 40"),right,434,220);
                     label(BasePresentation->FacilityOffer(o.Id),FLinearColor::White,right,464,body);
                     label(FString::Printf(TEXT("기지 보관 장비 %d개"),BasePresentation->StoredEquipmentCount()),AccentColor,12,464,body);
@@ -1239,7 +1434,8 @@ void AOVHUD::DrawBaseWindow(int32 id,int32 priority)
         else if(!BaseRemoval && item.Type==OVBase::Kind::Crew && !item.Remaining && network[BaseInspect]){
             const auto berths=CrewBerths(*BasePresentation);
             const auto* choice=berths.FindByPredicate([&](const FOVBayOrder* o){return o->Id==BaseCrewVessel;});
-            button(TEXT("BaseCrewNext"),choice?(*choice)->Ship->ShipName:TEXT("정박함 선택"),right,260,230);
+            if(berths.IsEmpty()) label(TEXT("충원할 함선을 도크에 정박시키세요"),FLinearColor::Yellow,right,260,body);
+            else button(TEXT("BaseCrewNext"),choice?(*choice)->Ship->ShipName:TEXT("정박함 선택"),right,260,230);
             if(choice){
                 const int need=CrewMissing(*(*choice)->Ship.Get());
                 label(FString::Printf(TEXT("운영 승무원 결원 %d명"),need),AccentColor,right,291,body);
@@ -1257,23 +1453,33 @@ void AOVHUD::DrawBaseWindow(int32 id,int32 priority)
                 *ResourceText(info.Refund)),AccentColor,right,255,body);
             if (!(info.Overflow==OVBase::Resources{}))
                 label(FString::Printf(TEXT("공간 초과  %s"),*ResourceText(info.Overflow)),FLinearColor::Yellow,right,277,body);
-            label(FString::Printf(TEXT("코어 연결 상실 %d동"),static_cast<int32>(info.Disconnected.size())),
+            label(info.Disconnected.empty()?FString(TEXT("다른 시설의 코어 연결 유지")):FString::Printf(TEXT("코어 연결 상실 %d동"),static_cast<int32>(info.Disconnected.size())),
                 FLinearColor::White,right,300,body);
             for (std::size_t n=0;n<info.Disconnected.size() && n<3;++n)
                 for (const auto& affected:build.Modules())
                     if (affected.Id==info.Disconnected[n])
                         label(FString::Printf(TEXT("정지 · %s #%d"),ModuleName(affected.Type),affected.Id),
                             FLinearColor::Yellow,right,322+21*n,body);
-            if (info.Result==OVBase::Error::None) button(TEXT("BaseRemoveConfirm"),TEXT("확정"),right,389,112);
+            if (BaseRemoval==2 && BasePresentation->InService(BaseInspect))
+                label(TEXT("작업 완료 또는 함선 출격 후 철거 가능"),FLinearColor::Yellow,right,389,body);
+            else if (info.Result==OVBase::Error::None) button(TEXT("BaseRemoveConfirm"),BaseRemoval==1?TEXT("취소 확정"):TEXT("철거 확정"),right,389,112);
             else label(PlacementStatus(info.Result,FString()),FLinearColor::Yellow,right,389,body);
             button(TEXT("BaseDismiss"),TEXT("닫기"),right+119,421,112);
         }
-        else if (item.Remaining>0) button(TEXT("BaseCancel"),TEXT("공사 취소"),right,259,232);
+        else if (item.Remaining>0) button(TEXT("BaseCancel"),item.UpgradeLevel?TEXT("증설 취소"):TEXT("공사 취소"),right,259,232);
         else
         {
             const auto upgrade=build.Upgrade(BaseInspect);
             if (upgrade.Level)
             {
+                if(item.Type==OVBase::Kind::Storage){
+                    label(TEXT("증설 후 이 창고의 용량"),AccentColor,12,352,heading);
+                    label(ResourceText(OVBase::Warehouses[upgrade.Level-1].Capacity),FLinearColor::White,12,380,body);
+                }else if(item.Type==OVBase::Kind::Core){
+                    const auto next=OVBase::Cores[upgrade.Level-1];
+                    label(TEXT("증설 후 기지 한도"),AccentColor,12,352,heading);
+                    label(FString::Printf(TEXT("시설 %d · 연결 %d · 공사 %d"),next.Facilities,next.Links,next.Concurrent),FLinearColor::White,12,380,body);
+                }
                 label(FString::Printf(TEXT("%s · %d초 · %s"),roman[upgrade.Level-1],upgrade.Seconds,*ResourceText(upgrade.Price)),
                     AccentColor,right,258,body);
                 label(FString::Printf(TEXT("연구  %s"),TechnologyName(upgrade.Required)),FLinearColor::White,right,280,body);

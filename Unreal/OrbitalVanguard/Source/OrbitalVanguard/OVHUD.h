@@ -30,6 +30,7 @@ public:
  bool HasBasePlacement() const { return BasePick!=0 || BaseRouteCell.IsSet() || BaseRemoval!=0; }
  void CancelBasePlacement();
  bool InspectBaseAt(FVector2D Pixel);
+ void InspectBaseModule(int32 Index);
  UFUNCTION(BlueprintCallable) bool OpenDockConfirmation(int32 Index, FVector2D Pixel);
  bool RequestDockAt(FVector2D Pixel);
  void CloseDockPrompt();
@@ -272,8 +273,9 @@ private:
  int32 BaseDragWindow = INDEX_NONE;
  bool bResizeBaseWindow = false;
  FVector2D BaseDragOffset = FVector2D::ZeroVector;
- FGuid BaseCrewVessel;
- int32 BaseHullChoice=0, BaseBerthChoice=0, BaseTechChoice=1, BaseTreeScroll=0, BaseOpsPage=0;
+ FGuid BaseCrewVessel, BaseDockVessel;
+ bool bBaseAllFacilities=false;
+ int32 BaseLabPage=0, BaseHullChoice=0, BaseBerthChoice=0, BaseTechChoice=1, BaseTreeScroll=0, BaseOpsPage=0;
  bool bBaseInstantResearch=false;
  int32 BaseWindowAt(FVector2D Point) const;
  void OpenBaseWindow(int32 Index);

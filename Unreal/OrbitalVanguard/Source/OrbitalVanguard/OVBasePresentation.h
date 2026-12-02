@@ -61,6 +61,7 @@ public:
     FString ServiceQuote(const FOVBayOrder& Order) const;
     static OVBase::Resources ResearchPrice(int32 Tech);
     static float ResearchSeconds(int32 Tech);
+    static FString ResearchEffect(OVBase::Technology Tech);
     TArray<FOVBayOrder> Orders;
     TArray<FOVResearchOrder> Science;
     FString OperationMessage;
@@ -77,7 +78,8 @@ public:
     void RefreshMeshes();
     void HighlightModule(int32 Index);
     void AdvanceConstruction(float GameSeconds);
-    const AOVShip* ConstructionBlocker(int32 Index) const;
+    AOVShip* ConstructionBlocker(int32 Index) const;
+    FVector ModuleCenter(int32 Index) const;
     FVector CellCenter(OVBase::Cell Cell) const;
     UFUNCTION(BlueprintCallable) bool ReserveModule(FName ModuleId, FIntVector Origin, int32 QuarterTurns);
     UFUNCTION(BlueprintCallable) bool CancelConstruction(int32 Index);
@@ -113,7 +115,7 @@ private:
     FTransform PlacementTransform(const OVBase::Module& Item, const OVBase::BuildState& State,
         const TArray<FTransform>& Transforms, bool& bSeam) const;
     void UpdateConstructionVisuals();
-    const AOVShip* BlockingShip(const OVBase::Module& Module, const FTransform* Snapped) const;
+    AOVShip* BlockingShip(const OVBase::Module& Module, const FTransform* Snapped) const;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> SelectionRim;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Meshes;
     UPROPERTY() TArray<TObjectPtr<UStaticMesh>> Assets;

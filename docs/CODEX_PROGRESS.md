@@ -868,3 +868,7 @@ SSD 작업본의 시작 커밋은 `e8bb100`이다. 기존 HUD·프리뷰·설정
 ### 2026-12-02 기지 연구 계통도와 시설별 조작
 
 연구소 한 동 제한, 실제 기술 선행 관계를 사용하는 수평 연구 계통도, 배타적인 하단 메뉴, 개별 시설 창과 흰색 선택 윤곽을 구현했다. 변경은 OVBaseBuildState, OVBaseOperations, OVBasePresentation, OVHUDBase, OVController와 선택 재질에 있다. 에디터·게임·격리된 에디터 빌드, PIE 162/162, Windows Development 패키징과 시험장 실행을 확인했다. 패키지에서 휠 이동과 윤곽 시인성 직접 확인이 남았다. 실행 위치와 범위는 docs/validation/BaseTrial4/README.md에 있다.
+
+### 2026-12-02 건물 개별 창 후속
+
+기준 af30093. 조선소 함체 카드, 도크 함선 선택과 서비스 상태, 연결 시설 간 이동, 코어·창고 증설 비교, 연구소 작업과 계통도 연결, 운영 주의 목록을 연결했다. 연구 중 철거 차단과 복수 선행 기술을 명령과 표시에서 대조한다. 검증 스크립트는 Unreal/OrbitalVanguard/Tools/ValidateBaseStage4.py. 결과는 BaseTrial4 검증 기록에 남긴다.

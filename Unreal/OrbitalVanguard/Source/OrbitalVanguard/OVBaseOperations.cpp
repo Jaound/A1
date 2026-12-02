@@ -97,14 +97,27 @@ float AOVBasePresentation::ResearchSeconds(int32 t)
     constexpr float seconds[]={0,240,360,600,300,480,720,90,180,240,360,120,360,600};
     return t>0&&t<UE_ARRAY_COUNT(seconds)?seconds[t]:0;
 }
+FString AOVBasePresentation::ResearchEffect(Technology tech)
+{
+    for(int grade=1;grade<UE_ARRAY_COUNT(Cores);++grade)
+        if(Cores[grade].Required==tech) return FString::Printf(TEXT("코어 %d단계 증설"),grade+1);
+    for(int grade=1;grade<UE_ARRAY_COUNT(Warehouses);++grade)
+        if(Warehouses[grade].Required==tech) return FString::Printf(TEXT("창고 %d단계 증설"),grade+1);
+    if(tech==Technology::Missile) return TEXT("미사일 무장 · 전략 미사일 연구 선행");
+    FString result;
+    for(const auto& def:Catalog) if(def.Required==tech) result+=FString(def.Name)+TEXT(" · ");
+    for(auto hull:OVCalibration::GetHullIds()) if(Required(hull)==tech) result+=OVCalibration::GetHullName(hull)+TEXT(" · ");
+    result.RemoveFromEnd(TEXT(" · "));
+    return result;
+}
+
 bool AOVBasePresentation::QueueResearch(int32 t)
 {
     if(t<1||t>=int(Technology::Count))return Reject(TEXT("지원하지 않는 기술"));
     if(Build.HasTechnology(Technology(t))||Science.ContainsByPredicate([t](const auto& j){return j.Tech==t;}))return Reject(TEXT("이미 보유 또는 연구 대기 중"));
     const auto& rule=Technologies[t];
     if(Build.CoreTier()<rule.CoreTier||!Build.HasTechnology(rule.Prior))return Reject(TEXT("선행 기술 또는 코어 등급 부족"));
-    if ((Technology(t)==Technology::Strategic && !Build.HasTechnology(Technology::Missile)) ||
-        (Technology(t)==Technology::CombinedAir && !Build.HasTechnology(Technology::Aviation)))return Reject(TEXT("추가 선행 기술 필요"));
+    if(!Build.HasTechnology(rule.AdditionalPrior))return Reject(FString::Printf(TEXT("%s 연구 필요"),Technologies[int(rule.AdditionalPrior)].Name));
     int lab=INDEX_NONE, shortest=MAX_int32;
     for(int i=1;i<ModuleCount();++i){
         const auto& m=Build.Modules()[i];
@@ -538,14 +551,21 @@ void AOVBasePresentation::AdvanceOperations(float seconds)
                 if(!IsValid(other)||other==s||other->IsHidden())continue;
                 const FVector closest=FMath::ClosestPointOnSegment(other->GetActorLocation(),s->GetActorLocation(),pos);
                 const double radius=OVCalibration::GetHullWorldHalfExtent(other->HullDefinitionId).Size()+OVCalibration::GetHullWorldHalfExtent(o.Hull).Size();
-                if(FVector::DistSquared(other->GetActorLocation(),closest)<radius*radius){blocked=true;break;}
+                if(FVector::DistSquared(other->GetActorLocation(),closest)<radius*radius){
+                    o.ExitBlocker=other;
+                    blocked=true;
+                    break;
+                }
             }
             if(!blocked){
                 FHitResult wall;
                 const auto shape=FCollisionShape::MakeBox(OVCalibration::GetHullWorldHalfExtent(o.Hull));
                 blocked=Meshes[i]->SweepComponent(wall,s->GetActorLocation(),pos,dir.Rotation().Quaternion(),shape,true);
             }
-            if(blocked){o.Wait=TEXT("출입 공간 차단 · 입구와 앞 함선 확인");continue;}
+            if(blocked){
+                o.Wait=o.ExitBlocker.IsValid()?FString::Printf(TEXT("%s · %s 이동 필요"),depart?TEXT("출구 차단"):TEXT("입구 차단"),*o.ExitBlocker->ShipName):TEXT("출입 공간 차단 · 입구 확인");
+                continue;
+            }
             s->SetActorHiddenInGame(false);s->SetActorLocationAndRotation(pos,dir.Rotation());
             o.Time=next;if(next>0)continue;
             s->SetActorHiddenInGame(!depart);s->SetActorEnableCollision(depart);s->bUnderBaseControl=!depart;

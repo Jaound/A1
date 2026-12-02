@@ -102,6 +102,11 @@ void AOVBasePresentation::InitializeModules()
     RefreshMeshes();
 }
 
+FVector AOVBasePresentation::ModuleCenter(int32 index) const
+{
+    return Meshes.IsValidIndex(index) && Meshes[index] ? Meshes[index]->Bounds.Origin : GetActorLocation();
+}
+
 FVector AOVBasePresentation::CellCenter(OVBase::Cell Cell) const
 {
     return GetActorLocation() + FVector(Cell.X,Cell.Y,Cell.Z)*OVBase::CellCm;
@@ -248,7 +253,7 @@ bool AOVBasePresentation::ReservePlan(const std::vector<OVBase::Module>& plan)
     return true;
 }
 
-const AOVShip* AOVBasePresentation::BlockingShip(const OVBase::Module& candidate,const FTransform* transform) const
+AOVShip* AOVBasePresentation::BlockingShip(const OVBase::Module& candidate,const FTransform* transform) const
 {
     const auto* pc=Cast<AOVController>(GetWorld()->GetFirstPlayerController());
     if (pc)
@@ -262,7 +267,7 @@ const AOVShip* AOVBasePresentation::BlockingShip(const OVBase::Module& candidate
         const int32 index=static_cast<int32>(candidate.Type);
         if (transform && Assets.IsValidIndex(index) && Assets[index])
             snapped=MakeBox(Assets[index]->GetBoundingBox(),*transform);
-        for (const AOVShip* ship:pc->Ships)
+        for (AOVShip* ship:pc->Ships)
         {
             if (!IsValid(ship) || ship->IsHidden() || !ship->Hull || !ship->Hull->GetStaticMesh()) continue;
             const auto hull=MakeBox(ship->Hull->GetStaticMesh()->GetBoundingBox(),ship->Hull->GetComponentTransform());
@@ -273,7 +278,7 @@ const AOVShip* AOVBasePresentation::BlockingShip(const OVBase::Module& candidate
     return nullptr;
 }
 
-const AOVShip* AOVBasePresentation::ConstructionBlocker(int32 index) const
+AOVShip* AOVBasePresentation::ConstructionBlocker(int32 index) const
 {
     if (!Meshes.IsValidIndex(index) || Build.Modules()[index].Remaining<=0) return nullptr;
     return BlockingShip(Build.Modules()[index],&Meshes[index]->GetComponentTransform());
