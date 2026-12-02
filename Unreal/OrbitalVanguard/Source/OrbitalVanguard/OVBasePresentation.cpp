@@ -35,6 +35,22 @@ FVector ModuleScale(OVBase::Kind kind)
     return FVector::OneVector;
 }
 
+// The access block on several source hulls faces local +Y. Keep the saved grid
+// orientation and rotate the hull about its footprint centre before socket snapping.
+FTransform HullAtGrid(const OVBase::Module& item, const UStaticMesh* asset, FVector gridAnchor)
+{
+    const FRotator gridRotation(0,90*item.Turns,0);
+    FRotator hullRotation=gridRotation;
+    if (asset && item.Type>OVBase::Kind::Dock)
+    {
+        if (const auto* inlet=asset->FindSocket(TEXT("XN")))
+            hullRotation.Yaw+=FMath::FindDeltaAngleDegrees(inlet->RelativeRotation.Yaw,180.);
+    }
+    const auto dimensions=OVBase::Dimensions(item.Type);
+    const FVector pivot((dimensions.X-1)*OVBase::CellCm*.5,(dimensions.Y-1)*OVBase::CellCm*.5,0);
+    return FTransform(hullRotation,gridAnchor+gridRotation.RotateVector(pivot)-hullRotation.RotateVector(pivot),ModuleScale(item.Type));
+}
+
 const TCHAR* const MeshesByKind[] = {
     TEXT("/Game/Presentation/Base/SM_OV_Base_CoreHub_5x5x5.SM_OV_Base_CoreHub_5x5x5"),
     TEXT("/Game/Presentation/Base/SM_OV_Base_CorridorStraight_1x1x1.SM_OV_Base_CorridorStraight_1x1x1"),
@@ -154,7 +170,7 @@ FTransform AOVBasePresentation::PlacementTransform(const OVBase::Module& candida
     const UStaticMesh* asset=Assets.IsValidIndex(type)?Assets[type].Get():nullptr;
     if (!asset && HasOriginalModel(candidate.Type))
         asset=LoadObject<UStaticMesh>(nullptr,MeshesByKind[type],nullptr,LOAD_NoWarn);
-    const FRotator rotation(0,90*candidate.Turns,0);
+    FTransform hull=HullAtGrid(candidate,asset,CellCenter(candidate.Origin));
     // 끊어진 가지는 격자에 남고, 재연결 시 코어 쪽 소켓을 기준으로 다시 맞춘다.
     const auto anchored=state.Network(true);
     for (int32 i=0; i<transforms.Num(); ++i)
@@ -170,13 +186,14 @@ FTransform AOVBasePresentation::PlacementTransform(const OVBase::Module& candida
                 const auto* socket=asset->FindSocket(SocketName(a.Direction,candidate.Turns));
                 const auto* otherSocket=Assets[otherType]->FindSocket(SocketName(b.Direction,other.Turns));
                 if (!socket || !otherSocket) { seam=true; continue; }
-                const FVector offset=rotation.RotateVector(socket->RelativeLocation * ModuleScale(candidate.Type));
+                const FVector offset=hull.TransformVector(socket->RelativeLocation);
                 const FVector origin=transforms[i].TransformPosition(otherSocket->RelativeLocation)-offset;
                 if (anchor.IsSet() && FVector::DistSquared(anchor.GetValue(),origin)>25.) seam=true;
                 if (!anchor.IsSet()) anchor=origin;
             }
     }
-    return FTransform(rotation,anchor.Get(CellCenter(candidate.Origin)),ModuleScale(candidate.Type));
+    if (anchor.IsSet()) hull.SetTranslation(anchor.GetValue());
+    return hull;
 }
 
 OVBase::Error AOVBasePresentation::CheckPlan(const std::vector<OVBase::Module>& plan,OVBase::BuildState* result,FString* blockingName) const
@@ -451,8 +468,7 @@ void AOVBasePresentation::RefreshMeshes()
         {
             Mesh->SetStaticMesh(Asset);
             const auto LocalAnchor = Item.Type == OVBase::Kind::Core ? GetActorLocation() : CellCenter(Item.Origin);
-            Mesh->SetWorldLocationAndRotation(LocalAnchor,Rotation);
-            Mesh->SetWorldScale3D(ModuleScale(Item.Type));
+            Mesh->SetWorldTransform(HullAtGrid(Item,Asset,LocalAnchor));
         }
         Mesh->SetStaticMesh(Asset);
         UStaticMeshComponent* sleeve=nullptr;

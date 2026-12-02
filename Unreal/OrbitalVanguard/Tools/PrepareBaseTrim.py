@@ -1,9 +1,10 @@
-"""Build non-colliding modular trusses and underside armor over the unmodified FBXs (metres)."""
+"""Build short face collars and sparse suspended pods from the actual defence platform underside."""
 import json
 import math
 import os
 from pathlib import Path
 
+import bmesh
 import bpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
@@ -12,128 +13,153 @@ prepared = Path(os.environ['OV_BASE_STAGE3_PREPARED'])
 detail = Path(os.environ['OV_BASE_DETAIL'])
 out = Path(os.environ['OV_BASE_TRIM_OUTPUT'])
 out.mkdir(parents=True, exist_ok=True)
-ports = json.loads((prepared/'FittedPorts/ports.json').read_text())
+ports = json.loads((Path(os.environ.get('OV_BASE_PORT_OUTPUT',prepared/'FittedPorts'))/'ports.json').read_text())
 sources = {name: prepared/f'SM_OV_Base_{name}.fbx' for name in ports}
-for name, stage in [('YardSmall',2), ('DockStandard',2), ('StorageVault',1)]:
+for name,stage in [('YardSmall',2),('DockStandard',2),('StorageVault',1)]:
     sources[name] = detail/f'Stage{stage}'/name/f'SM_OV_Base_{name}.fbx'
 
 up = Vector((0,0,1))
 octagon = [(-.55,-1),(.55,-1),(1,-.55),(1,.55),(.55,1),(-.55,1),(-1,.55),(-1,-.55)]
 palette = ['HullPlate','Graphite','Titanium']
-stats = {}
-for name, path in sources.items():
+
+def source_mesh(path):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.fbx(filepath=str(path),use_image_search=False)
     obj, = [o for o in bpy.context.scene.objects if o.type=='MESH']
     obj.data.transform(obj.matrix_world)
     obj.matrix_world.identity()
     bpy.context.view_layer.update()
-    tree = BVHTree.FromObject(obj,bpy.context.evaluated_depsgraph_get())
-    verts, faces, slots = [], [], []
-    def loft(rings,material,closed=False,cap=False):
-        start = len(verts)
-        n = len(rings[0])
-        for row in rings:
-            verts.extend(row)
+    return obj
+
+def underside_template():
+    obj=source_mesh(sources['DefensePlatform'])
+    # Clip below the circular side wall and behind the rectangular access block.
+    bm=bmesh.new()
+    bm.from_mesh(obj.data)
+    for point,normal in [((0,0,13.45),(0,0,1)),((0,-28,0),(0,-1,0))]:
+        bmesh.ops.bisect_plane(bm,geom=list(bm.verts)+list(bm.edges)+list(bm.faces),
+                              plane_co=point,plane_no=normal,clear_outer=True)
+    bmesh.ops.remove_doubles(bm,verts=list(bm.verts),dist=.18)
+    bm.to_mesh(obj.data)
+    bm.free()
+    bpy.context.view_layer.objects.active=obj
+    obj.data.remesh_voxel_size=.40
+    bpy.ops.object.voxel_remesh()
+    dec=obj.modifiers.new('Underside silhouette','DECIMATE')
+    dec.ratio=min(1,1400/max(1,len(obj.data.polygons)*2))
+    bpy.context.view_layer.objects.active=obj
+    bpy.ops.object.modifier_apply(modifier=dec.name)
+    mesh=obj.data
+    mesh.calc_loop_triangles()
+    points=[(v.co-Vector((12.5,-10.8,13.45)))/19 for v in mesh.vertices]
+    triangles=[tuple(t.vertices) for t in mesh.loop_triangles]
+    if not 200 <= len(triangles) <= 8192: raise ValueError(("pod triangle budget",len(triangles)))
+    return points,triangles
+
+pod_points,pod_faces=underside_template()
+stats={}
+for name,path in sources.items():
+    obj=source_mesh(path)
+    tree=BVHTree.FromObject(obj,bpy.context.evaluated_depsgraph_get())
+    verts,faces,slots=[],[],[]
+    def loft(rings,slot,closed=False,cap=False):
+        n=len(rings[0])
+        start=len(verts)
+        for ring in rings: verts.extend(ring)
         for i in range(len(rings) if closed else len(rings)-1):
-            a = start+i*n
-            b = start+((i+1)%len(rings))*n
+            a=start+i*n
+            b=start+((i+1)%len(rings))*n
             for j in range(n):
                 k=(j+1)%n
                 faces.append((a+j,a+k,b+k,b+j))
-                slots.append(material)
+                slots.append(slot)
         if cap:
             faces.extend([tuple(range(start+n-1,start-1,-1)),tuple(range(b,b+n))])
-            slots.extend([material]*2)
-    def spar(a,b,r):
-        axis = (b-a).normalized()
-        side = axis.cross(up)
-        if side.length < .01: side = axis.cross(Vector((1,0,0)))
-        side.normalize()
-        across = axis.cross(side)
-        corners=[r*(side*x+across*y) for x,y in ((1,0),(0,1),(-1,0),(0,-1))]
-        loft([[p+c for c in corners] for p in (a,b)],2,cap=True)
+            slots.extend([slot,slot])
 
-    bays = 0
-    for key, record in ports.get(name,{}).items():
+    for key,ref in ports.get(name,{}).items():
         if key=='bay_trials': continue
-        def local(label):
-            x,y,z = record[label]
-            return Vector((x,-y,z))*.01
-        end, shell = local('face_cm'),local('shell_cm')
-        normal = Vector({'XN':(-1,0,0),'XP':(1,0,0),'YN':(0,1,0),'YP':(0,-1,0)}[key])
-        side = up.cross(normal)
-        # Recover the first straight cross-section from the same measured footprint as the sleeve.
-        depths=[]
-        for w,h in ((2.4,2.9),(2.1,2.6)):
-            for x,z in octagon+[(0,0)]:
-                origin=shell+side*x*w+up*z*h+normal*12
-                hit=tree.ray_cast(origin,-normal,24)[0]
-                if hit is not None: depths.append((hit-shell).dot(normal))
-        root=shell+normal*(max(depths,default=0)+.22)
-        tip=end-normal*.35
-        length=(tip-root).length
-        count=max(1,round(length/5))
-        def ring(t,extra):
-            center=root.lerp(tip,t)
-            return [center+side*x*(2.4-.22*t+extra)+up*z*(2.9-.22*t+extra) for x,z in octagon]
-        for i in range(count+1):
-            t=.04+.92*i/count
-            width=min((.52 if i==0 else .24)/max(length,.01),.035)
-            depth=.55 if i==0 else .27
-            loft([ring(t-width,.04),ring(t-width*.65,depth),ring(t+width*.65,depth),ring(t+width,.04),
-                  ring(t+width,-.04),ring(t-width,-.04)],0,closed=True)
-        for i in range(count):
-            a=ring(.04+.92*i/count,.15)
-            b=ring(.04+.92*(i+1)/count,.15)
-            for j,k in ((2,3),(6,7),(4,5),(0,1)):
-                spar(a[j],b[j],.12)
-                spar(a[k if i%2 else j],b[j if i%2 else k],.15)
-        bays+=count
+        x,y,z=ref['face_cm']
+        center=Vector((x,-y,z))*.01
+        axis=Vector(dict(XN=(-1,0,0),XP=(1,0,0),YN=(0,1,0),YP=(0,-1,0))[ref['physical']])
+        side=up.cross(axis)
+        loft([[center+axis*d+side*x*w+up*y*h for x,y in octagon]
+              for d,w,h in [(-.43,2.36,2.86),(-.35,2.47,2.97),(-.19,2.47,2.97),(-.16,2.26,2.76)]],2)
 
-    bounds=[Vector(v) for v in obj.bound_box]
-    x0,y0,z0=[min(p[i] for p in bounds) for i in range(3)]
-    x1,y1,z1=[max(p[i] for p in bounds) for i in range(3)]
-    # Work from outside upward. Reject open or sloping patches, including ramps and bay openings.
-    nx,ny=[max(3,min(18,round(span/9))) for span in (x1-x0,y1-y0)]
-    sx,sy=(x1-x0)/nx,(y1-y0)/ny
-    panel_face_start=len(faces)
-    panels=0
-    for ix in range(nx):
-        for iy in range(ny):
-            cx,cy=x0+(ix+.5)*sx,y0+(iy+.5)*sy
-            w,h=sx*.44,sy*.44
-            shape=[(-.82,-1),(.82,-1),(1,-.8),(1,.8),(.82,1),(-.82,1),(-1,.8),(-1,-.8)]
-            samples=[]
-            for x,y in shape+[(0,0)]:
-                hit,n,_,_=tree.ray_cast(Vector((cx+x*w,cy+y*h,z0-3)),up,z1-z0+5)
-                if hit is None or abs(n.z)<.87 or hit.z>z0+.24*(z1-z0): break
-                samples.append(hit.z)
-            if len(samples)!=9 or max(samples)-min(samples)>.65: continue
-            z=min(samples)
-            def plate(scale,level):
-                return [Vector((cx+x*w*scale,cy+y*h*scale,z+level)) for x,y in shape]
-            # Stepped lighter armor lip, darker recessed insert and raised peripheral strakes.
-            border=ix in (0,nx-1) or iy in (0,ny-1)
-            d=min(1.25,.17*min(sx,sy))*(1 if border or ix==nx//2 else .64)
-            loft([plate(1,max(samples)-z+.14),plate(1,-.22*d),plate(.93,-d),
-                  plate(.73,-d),plate(.69,-.45*d)],0 if border or (ix+iy)%3==0 else 2)
-            loft([plate(.69,-.45*d),plate(.66,-.48*d)],1,cap=True)
-            panels+=1
-    stats[name]=dict(truss_bays=bays,panels=panels,faces=len(faces))
-    if faces:
-        mesh=bpy.data.meshes.new('ExteriorDetail')
-        faces[panel_face_start:]=[f[::-1] for f in faces[panel_face_start:]]
-        mesh.from_pydata(verts,[],faces)
-        mesh.update()
-        part=bpy.data.objects.new('SM_OV_Trim_'+name,mesh)
-        bpy.context.collection.objects.link(part)
-        for mat in palette: mesh.materials.append(bpy.data.materials.new(mat))
-        for poly,slot in zip(mesh.polygons,slots): poly.material_index=slot
-        bpy.ops.object.select_all(action='DESELECT')
-        part.select_set(True)
-        bpy.context.view_layer.objects.active=part
-        bpy.context.scene.unit_settings.system='METRIC'
-        bpy.ops.export_scene.fbx(filepath=str(out/(part.name+'.fbx')),use_selection=True,object_types={'MESH'},axis_forward='-Y',axis_up='Z',bake_anim=False)
+    bounds=list(map(Vector,obj.bound_box))
+    low=Vector([min(v[i] for v in bounds) for i in range(3)])
+    high=Vector([max(v[i] for v in bounds) for i in range(3)])
+    span=high-low
+    radius=max(2.1,min(8.2,min(span.x,span.y)*.103))
+    gap=max(.85,radius*.32)
+    candidates=[]
+    for ix in range(1,21):
+        for iy in range(1,15):
+            x=low.x+span.x*ix/21
+            y=low.y+span.y*iy/15
+            zs=[]
+            for dx,dy in [(0,0)]+[(math.cos(a*math.pi/4),math.sin(a*math.pi/4)) for a in range(8)]:
+                p,n,_,_=tree.ray_cast(Vector((x+radius*dx,y+radius*dy,low.z-1)),up,span.z+2)
+                if p is None or abs(n.z)<.82 or p.z>low.z+.26*span.z: break
+                zs.append(p.z)
+            if len(zs)==9 and max(zs)-min(zs)<.75: candidates.append((x,y,min(zs)))
+    pods=[]
+    # No suspended duplicate underneath modules with an existing sculpted belly.
+    if name not in ('DefensePlatform','ShieldBastion','ResearchLab'):
+        columns=3 if span.x>120 else 2
+        for i in range(columns):
+            for j in range(2):
+                x=low.x+span.x*(.22+.56*i/(columns-1))
+                y=low.y+span.y*(.26+.48*j)
+                choices=[p for p in candidates if all(math.hypot(p[0]-a,p[1]-b)>3.15*radius for a,b,_ in pods)]
+                if not choices: continue
+                p=min(choices,key=lambda p:math.hypot(p[0]-x,p[1]-y))
+                if math.hypot(p[0]-x,p[1]-y)<=max(1.8*radius,.19*min(span.x,span.y)): pods.append(p)
+    circle=[(math.cos(a*math.tau/24),math.sin(a*math.tau/24)) for a in range(24)]
+    for x,y,z in pods:
+        datum=Vector((x,y,z-gap))
+        start=len(verts)
+        verts.extend(datum+v*radius for v in pod_points)
+        for f in pod_faces:
+            faces.append(tuple(start+k for k in f))
+            h=pod_points[f[0]].z
+            slots.append(0 if h>-.08 else 2 if h>-.28 else 1)
+        def disc(r,h):
+            return [datum+Vector((dx*r,dy*r,h)) for dx,dy in circle]
+        # The small donor's lattice falls below pixel size at fleet-camera distances.
+        # Retain its funnel in the centre and carry the ring and braces in the silhouette.
+        loft([disc(radius*.96,-radius*.12),disc(radius,-radius*.075),disc(radius,.015),
+              disc(radius*.94,radius*.04),disc(radius*.20,radius*.04)],0,cap=True)
+        loft([disc(radius*.76,-radius*.30),disc(radius*.79,-radius*.27),
+              disc(radius*.79,-radius*.22),disc(radius*.75,-radius*.20)],2)
+        loft([disc(radius*.20,-radius*.55),disc(radius*.32,-radius*.40),
+              disc(radius*.61,-radius*.31),disc(radius*.70,-radius*.27)],1)
+        for i in range(12):
+            a=i*math.tau/12
+            b=(i+1)*math.tau/12
+            def brace(angle1,r1,h1,angle2,r2,h2):
+                ends=[datum+Vector((math.cos(t)*r*radius,math.sin(t)*r*radius,h*radius))
+                      for t,r,h in [(angle1,r1,h1),(angle2,r2,h2)]]
+                axis=(ends[1]-ends[0]).normalized()
+                side=axis.cross(up).normalized()*radius*.025
+                across=axis.cross(side)
+                loft([[end+v for v in [side,across,-side,-across]] for end in ends],2,cap=True)
+            brace(a,.96,-.095,b,.77,-.245)
+            brace(b,.96,-.095,a,.77,-.245)
+        loft([disc(radius*.22,0),disc(radius*.17,gap*.32),disc(radius*.17,gap+.8)],1,cap=True)
+    stats[name]=dict(pods=len(pods),radius_m=radius,clear_gap_m=gap,faces=len(faces))
+    if not faces: raise ValueError((name,'no replacement geometry'))
+    mesh=bpy.data.meshes.new('ExteriorDetail')
+    mesh.from_pydata(verts,[],faces)
+    mesh.update()
+    part=bpy.data.objects.new('SM_OV_Trim_'+name,mesh)
+    bpy.context.collection.objects.link(part)
+    for mat in palette: mesh.materials.append(bpy.data.materials.new(mat))
+    for poly,slot in zip(mesh.polygons,slots): poly.material_index=slot
+    bpy.ops.object.select_all(action='DESELECT')
+    part.select_set(True)
+    bpy.context.view_layer.objects.active=part
+    bpy.context.scene.unit_settings.system='METRIC'
+    bpy.ops.export_scene.fbx(filepath=str(out/(part.name+'.fbx')),use_selection=True,object_types={'MESH'},axis_forward='-Y',axis_up='Z',bake_anim=False)
     (out/'trim.json').write_text(json.dumps(stats,indent=2))
     print('OV_TRIM',name,stats[name],flush=True)

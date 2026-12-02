@@ -878,3 +878,7 @@ SSD 작업본의 시작 커밋은 `e8bb100`이다. 기존 HUD·프리뷰·설정
 ### 2026-12-02 기지 연결부·하부 외장과 원거리 그림자
 
 16종의 기지 모듈에 연결 트러스 또는 하부 장갑을 추가하고 기지 주광의 그림자 범위와 전환을 조정했다. OVBasePresentation, OVController, OVHUDBase 및 Base/Exterior 자산과 Tools의 외장 생성·검사 스크립트에 반영했다. Q/E 카메라·배치 회전과 하단 버튼 입력 우선순위를 검증했다. 에디터·게임 빌드, Windows Development 패키징, 기지 PIE 172/172, 접합 80/80, 초계함 출입 공간 32/32, Q/E 입력 5/5가 통과했다. DX12 패키지를 열었고 사용자 입력이 우선되어 패키지에서의 수동 클릭 재현은 미완료다. 재생성 방법·전후 화면·검증 범위는 docs/validation/BaseExterior/README.md에 있다.
+
+### 2026-12-02 기지 실물 출입구 정렬과 하부 부양 장치
+
+기준 2317e9c. 논리 주소와 실측 소켓을 분리하고 건물 본체를 옮겨 통로와 외벽의 중심축을 맞췄다. 방어·방호·인원 지원 시설의 기본 메시 회전도 수정했다. 평평한 13종의 하부에 방어 플랫폼에서 가져온 장치 62개를 분산 배치했다. 수정 지점은 OVBasePresentation, MeasureBasePorts, PrepareBaseTrim, 관련 UE 반입 및 PIE 검사와 Base 외장 자산이다. 검증·이미지·재현 방법은 docs/validation/BasePortSeats/README.md에 있다.

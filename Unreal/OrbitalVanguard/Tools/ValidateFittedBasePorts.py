@@ -9,7 +9,7 @@ import unreal as u
 editor=u.get_editor_subsystem(u.UnrealEditorSubsystem)
 folder=Path(u.Paths.convert_relative_path_to_full(u.Paths.project_saved_dir()))/"Validation"/"BasePorts"
 folder.mkdir(parents=True,exist_ok=True)
-records=json.loads((Path(os.environ["OV_BASE_STAGE3_PREPARED"])/"FittedPorts"/"ports.json").read_text())
+records=json.loads((Path(os.environ.get("OV_BASE_PORT_OUTPUT",Path(os.environ["OV_BASE_STAGE3_PREPARED"])/"FittedPorts"))/"ports.json").read_text())
 names=dict(LogisticsTerminal="Logistics",ResearchLab="Research",HeroAcademy="Academy",CrewSupport="Crew",
            DefensePlatform="Defense",RadarArray="Radar",ShieldBastion="Shield")
 report=dict(seams=[],bays=[],ui=[],failures=[])
@@ -96,7 +96,7 @@ def run():
             for turn in range(4):
                 dx,dy,linkturn=dirs[key]
                 dx,dy=rotate(dx,dy,turn)
-                vx,vy,_=ref["face_cm"]
+                vx,vy,_=ref["grid_cm"]
                 cx,cy=rotate(round(vx/2500+dirs[key][0]*.5),round(vy/2500+dirs[key][1]*.5),turn)
                 need(reserve("Corridor",dx*3,dy*3,(linkturn+turn)%4),"통로 "+name+key)
                 need(reserve(names.get(name,name),4*dx-cx,4*dy-cy,turn),"예약 "+name+key+str(turn))
@@ -114,12 +114,26 @@ def run():
                 transform=sleeve.get_world_transform()
                 face=u.MathLibrary.transform_location(transform,u.Vector(*ref["face_cm"]))
                 offset=(p-face).length()
+                shell=u.MathLibrary.transform_location(transform,u.Vector(*ref["shell_cm"]))
+                delta=face-shell
+                axis=u.MathLibrary.get_forward_vector(a)
+                lateral=(delta-axis*delta.dot(axis)).length()
+                need(lateral<.5 and delta.dot(axis)>0,"본체 면과 통로 축 "+name+key)
+                need(delta.length()<850,"외벽까지의 짧은 접합부 "+name+key)
+                report.setdefault("wall_alignment",[]).append(dict(model=name,key=key,turn=turn,
+                    lateral_cm=round(lateral,4),depth_cm=round(delta.length(),2)))
+                if name=="DefensePlatform":
+                    # User-marked protrusion lies on +Y of the original UE mesh.
+                    local=ref["face_cm"]
+                    need(abs(local[0]-1250)<105 and 3570<local[1]<3650 and abs(local[2]-1480)<105,
+                         "방어 플랫폼 사각 테두리 중심")
+
                 need(gap<.5 and offset<.5 and normal<-.999 and roll>.999,"접합 "+name+key)
                 report["seams"].append([name,key,turn,round(gap,4),round(offset,4),round(normal,5),round(roll,5)])
                 if (name,key) not in verified_rims:
                     vertices=u.ProceduralMeshLibrary.get_section_from_static_mesh(sleeve.static_mesh,0,0)[0]
                     local=u.Vector(*ref["face_cm"])
-                    across=u.Vector(0,1,0) if key.startswith("X") else u.Vector(1,0,0)
+                    across=u.Vector(0,1,0) if ref["physical"].startswith("X") else u.Vector(1,0,0)
                     ring=[(-.55,-1),(.55,-1),(1,-.55),(1,.55),(.55,1),(-.55,1),(-1,.55),(-1,-.55)]
                     error=max(min((local+across*(218*x)+u.Vector(0,0,268*z)-v).length()
                                   for v in vertices) for x,z in ring)
@@ -175,6 +189,24 @@ def run():
                 else:
                     need(base.cancel_construction(2) and base.cancel_construction(1),"공사 해제")
                 yield
+    # Fresh native-port assemblies for the six original assets, independent of FBX fitting data.
+    for kind,asset,cx,cy,cr,x,y,r,key in [
+        ("Storage","StorageVault",3,0,0,4,0,0,"XN"),
+        ("Junction","CorridorHub_1x1x1",3,0,0,4,0,0,"XN"),
+        ("Yard","YardSmall",0,3,1,-3,4,0,"YN"),
+        ("Dock","DockStandard",3,0,0,4,-1,0,"XN")]:
+        need(reserve("Corridor",cx,cy,cr) and reserve(kind,x,y,r),"기존 시설 접합 "+kind)
+        current=parts()
+        link=current["SM_OV_Base_CorridorStraight_1x1x1"]
+        core=current["SM_OV_Base_CoreHub_5x5x5"]
+        body=current["SM_OV_Base_"+asset]
+        for left,lk,right,rk in [(core,"YP" if cy else "XP",link,"XN"),(link,"XP",body,key)]:
+            delta=(left.get_socket_location(lk)-right.get_socket_location(rk)).length()
+            rot1,rot2=left.get_socket_rotation(lk),right.get_socket_rotation(rk)
+            need(delta<.5 and u.MathLibrary.get_forward_vector(rot1).dot(u.MathLibrary.get_forward_vector(rot2))<-.999,
+                 "기존 실물 면 "+kind)
+            report.setdefault("native_seams",[]).append([kind,lk,rk,round(delta,4)])
+        need(base.cancel_construction(2) and base.cancel_construction(1),"기존 시설 해제")
     base.set_editor_property("ignore_placement",True)
     for name,kind,start,end,bottom in [
         ("YardSmall","Yard",[-12000,0,1570],[-500,0,1570],[-500,0,-900]),
@@ -192,6 +224,7 @@ def run():
             report["bays"].append(dict(model=name,turn=turn,path=dict(start=start,end=end)))
             need(base.cancel_construction(1),"베이 취소")
     # HUD draw frames are necessary for hitboxes. Use the normal action router.
+    u.WidgetLibrary.set_focus_to_game_viewport()
     for _ in range(6): yield
     for action in ("BaseFill","BasePrevious","BaseTech_1","BaseSave"):
         need(hud.get_action_center(action).x<0,"기본 화면 "+action)

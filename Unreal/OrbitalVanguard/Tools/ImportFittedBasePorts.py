@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import unreal as u
 
-prepared=Path(os.environ["OV_BASE_STAGE3_PREPARED"])/"FittedPorts"
+prepared=Path(os.environ.get("OV_BASE_PORT_OUTPUT",Path(os.environ["OV_BASE_STAGE3_PREPARED"])/"FittedPorts"))
 records=json.loads((prepared/"ports.json").read_text())
 assert len(records)==13
 folder="/Game/Presentation/Base"
@@ -43,7 +43,7 @@ for name,data in records.items():
     for key,info in data.items():
         if key=="bay_trials": continue
         point=u.Vector(*info["face_cm"])
-        rotation=u.Rotator(yaw={"XP":0,"XN":180,"YP":90,"YN":-90}[key])
+        rotation=u.Rotator(yaw={"XP":0,"XN":180,"YP":90,"YN":-90}[info["physical"]])
         socket=original.find_socket(key)
         if socket and (socket.get_editor_property("relative_location")-point).length()<.01 and abs(u.MathLibrary.get_forward_vector(socket.get_editor_property("relative_rotation")).dot(u.MathLibrary.get_forward_vector(rotation))-1)<.000001 and abs(socket.get_editor_property("relative_rotation").roll)<.01:
             continue

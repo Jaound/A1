@@ -8,8 +8,8 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 root = Path(os.environ["OV_BASE_STAGE3_PREPARED"])
-out = root / "FittedPorts"
-out.mkdir(exist_ok=True)
+out = Path(os.environ.get("OV_BASE_PORT_OUTPUT", root / "FittedPorts"))
+out.mkdir(parents=True, exist_ok=True)
 # Logical cell counts match the saved module definitions. World positions below
 # are in Blender metres (+Y points towards UE -Y).
 dims = dict(YardMedium=(6,4,4), YardLarge=(9,6,5), YardSuperheavy=(12,8,7),
@@ -28,37 +28,58 @@ for name,(nx,ny,nz) in dims.items():
     obj.data.transform(obj.matrix_world)
     obj.matrix_world.identity()
     tree = BVHTree.FromObject(obj,bpy.context.evaluated_depsgraph_get())
-    # Transform the grid port coordinates only once. The collar can bend between
-    # a supported patch of hull and its logical port without shifting the body.
+    # Grid addresses choose neighbours. The physical face is measured in hull space.
     ports = {"XN":((-.5,0,0),(-1,0,0))}
     if name.startswith("Yard"):
         ports={"YN":((nx-1,.5,0),(0,1,0)), "YP":((nx-1,-ny+.5,0),(0,-1,0))}
     elif name.startswith("Dock") or name=="LogisticsTerminal":
         ports={"XN":((-.5,-1,0),(-1,0,0)), "XP":((nx-.5,-1,0),(1,0,0))}
     verts, faces, measurements = [], [], {}
-    rim=json.loads((out/"rim.json").read_text())  # MeasureCorridorRim.py
+    rim=json.loads((root/"FittedPorts/rim.json").read_text())  # MeasureCorridorRim.py
     depths=[gap for samples in rim.values() for gap in samples]
     if any(gap is None for gap in depths): raise ValueError("corridor lip has an unsupported sample")
     seal_depth=(max(depths)+2)/100
     for socket,(cell,direction) in ports.items():
-        end, normal = Vector(cell)*25, Vector(direction)
+        # The single rectangular access blocks on these hulls face Blender -Y (UE +Y).
+        # Key names retain the logical directions used by existing saves.
+        physical = "YP" if name in ("DefensePlatform","CrewSupport","ShieldBastion") else socket
+        normal = Vector((0,-1,0) if physical != socket else direction)
         tangent = up.cross(normal)
+        bounds = [Vector(v) for v in obj.bound_box]
+        outer = max(v.dot(normal) for v in bounds)
+        # Transverse coordinate in metres and deck height measured on prepared shells.
+        # Where no doorway is modelled, use a load-bearing frame away from the ship lane.
+        seats = {
+            "DefensePlatform": (12.5,14.8), "ShieldBastion": (25,28.4),
+            "CrewSupport": (12.5,8.5), "ResearchLab": (-11.3,6.1),
+            "RadarArray": (-9.4,20.3), "HeroAcademy": (-7.5,8.4),
+            "DockMedium": ((-25 if socket=="XN" else -64),16),
+            "DockLarge": (-78,25), "DockSuperheavy": ((-28 if socket=="XN" else -74),(45 if socket=="XN" else 57)),
+            "LogisticsTerminal": (-10.5,9), "YardMedium": (114,29),
+            "YardLarge": (182,39), "YardSuperheavy": (245,65),
+        }
+        lateral,height=seats[name]
+        origin = (Vector((lateral,0,height)) if normal.y else Vector((0,lateral,height))) + normal*outer
+        footprint = [(x*2.4,z*2.9) for x,z in ring] + [(0,0)] + [(x*2.1,z*2.6) for x,z in ring]
         def scan(dx,dz):
-            pos=end+tangent*dx+up*dz
-            hit=tree.ray_cast(pos+normal*3,-normal,320)[0]
-            return None if hit is None else (hit-end).dot(normal)
+            hit=tree.ray_cast(origin+tangent*dx+up*dz+normal*3,-normal,320)[0]
+            return None if hit is None else (hit-origin).dot(normal)
         patches=[]
-        for dx in range(-min(120,nx*25),min(120,nx*25)+1,2):
-            for dz in range(-10, nz*25,2):
-                depths=[scan(dx+x*2.4,dz+z*2.9) for x,z in ring+[(0,0)]+[(x*2.1/2.4,z*2.6/2.9) for x,z in ring]]
-                if None in depths or max(depths)>.1:
-                    continue
-                patches.append((dx*dx+dz*dz+max(depths)**2+30*(max(depths)-min(depths))**2,dx,dz,depths))
-        if not patches:
-            raise ValueError((name,socket,"no supported port footprint"))
+        reach=1 if name in ("DefensePlatform","ShieldBastion","CrewSupport") else 8
+        for dx in range(-reach,reach+1):
+            for dz in range(-reach,reach+1):
+                ds=[scan(dx+x,dz+z) for x,z in footprint]
+                if None in ds or max(ds)<-10: continue
+                score=dx*dx+dz*dz+.65*max(ds)**2+2*(max(ds)-min(ds))**2
+                patches.append((score,dx,dz,ds))
+        if not patches: raise ValueError((name,socket,"no shell supports the collar"))
         _,dx,dz,depths=min(patches)
-        wall=end+tangent*dx+up*dz
-        shoulder=wall+normal*(max(depths)+.22)
+        wall=origin+tangent*dx+up*dz
+        shoulder=wall+normal*(max(depths)+.12)
+        end=shoulder+normal*.46
+        if physical != socket:
+            # Seat just outside the front rim, not inside the recessed black door panel.
+            end=wall+normal*.20
         first=len(verts)
         for section,(center,w,h) in enumerate([(wall+normal*(min(depths)-.18),2.4,2.9),(shoulder,2.4,2.9),
                             (end-normal*.35,2.18,2.68),(end,2.18,2.68),(end,1.90,2.38),
@@ -88,7 +109,7 @@ for name,(nx,ny,nz) in dims.items():
                 faces.append((a+j,a+k,b+k,b+j))
         def ue(v):
             return [round(v.x*100,2),round(-v.y*100,2),round(v.z*100,2)]
-        measurements[socket]=dict(face_cm=ue(end),shell_cm=ue(wall+normal*sum(depths)/len(depths)),
+        measurements[socket]=dict(grid_cm=ue(Vector(cell)*25),physical=physical,face_cm=ue(end),shell_cm=ue(wall+normal*sum(depths)/len(depths)),
                                   shell_depth_span_cm=round(100*(max(depths)-min(depths)),2))
     if name.startswith(("Dock","Yard")):
         yard=name.startswith("Yard")

@@ -1,0 +1,543 @@
+[
+  {
+    "model": "YardMedium",
+    "ports": [
+      {
+        "socket": "YN",
+        "mesh_face": "YN",
+        "logical_datum_cm": [
+          12500.0,
+          -1250.0,
+          0.0
+        ],
+        "hull_socket_cm": [
+          12000.0,
+          543.85,
+          3000.0
+        ],
+        "wall_cm": [
+          12000.0,
+          664.19,
+          3000.0
+        ],
+        "previous_transverse_m": 20.0
+      },
+      {
+        "socket": "YP",
+        "mesh_face": "YP",
+        "logical_datum_cm": [
+          12500.0,
+          8750.0,
+          0.0
+        ],
+        "hull_socket_cm": [
+          11700.0,
+          7718.54,
+          2900.0
+        ],
+        "wall_cm": [
+          11700.0,
+          7493.76,
+          2900.0
+        ],
+        "previous_transverse_m": 18.439
+      }
+    ],
+    "pods": 6,
+    "radius_m": 8.2,
+    "clear_gap_m": 2.6239999999999997,
+    "faces": 19140
+  },
+  {
+    "model": "YardLarge",
+    "ports": [
+      {
+        "socket": "YN",
+        "mesh_face": "YN",
+        "logical_datum_cm": [
+          20000.0,
+          -1250.0,
+          0.0
+        ],
+        "hull_socket_cm": [
+          18200.0,
+          340.32,
+          3900.0
+        ],
+        "wall_cm": [
+          18200.0,
+          555.74,
+          3900.0
+        ],
+        "previous_transverse_m": 20.881
+      },
+      {
+        "socket": "YP",
+        "mesh_face": "YP",
+        "logical_datum_cm": [
+          20000.0,
+          13750.0,
+          0.0
+        ],
+        "hull_socket_cm": [
+          18200.0,
+          12395.09,
+          3900.0
+        ],
+        "wall_cm": [
+          18200.0,
+          12193.03,
+          3900.0
+        ],
+        "previous_transverse_m": 20.881
+      }
+    ],
+    "pods": 6,
+    "radius_m": 8.2,
+    "clear_gap_m": 2.6239999999999997,
+    "faces": 19140
+  },
+  {
+    "model": "YardSuperheavy",
+    "ports": [
+      {
+        "socket": "YN",
+        "mesh_face": "YN",
+        "logical_datum_cm": [
+          27500.0,
+          -1250.0,
+          0.0
+        ],
+        "hull_socket_cm": [
+          25300.0,
+          2177.11,
+          5700.0
+        ],
+        "wall_cm": [
+          25300.0,
+          2509.86,
+          5700.0
+        ],
+        "previous_transverse_m": 34.928
+      },
+      {
+        "socket": "YP",
+        "mesh_face": "YP",
+        "logical_datum_cm": [
+          27500.0,
+          18750.0,
+          0.0
+        ],
+        "hull_socket_cm": [
+          25300.0,
+          15321.36,
+          5700.0
+        ],
+        "wall_cm": [
+          25300.0,
+          14985.98,
+          5700.0
+        ],
+        "previous_transverse_m": 34.928
+      }
+    ],
+    "pods": 6,
+    "radius_m": 8.2,
+    "clear_gap_m": 2.6239999999999997,
+    "faces": 19140
+  },
+  {
+    "model": "DockMedium",
+    "ports": [
+      {
+        "socket": "XN",
+        "mesh_face": "XN",
+        "logical_datum_cm": [
+          -1250.0,
+          2500.0,
+          0.0
+        ],
+        "hull_socket_cm": [
+          -807.54,
+          2500.0,
+          1600.0
+        ],
+        "wall_cm": [
+          -708.46,
+          2500.0,
+          1600.0
+        ],
+        "previous_transverse_m": 12.0
+      },
+      {
+        "socket": "XP",
+        "mesh_face": "XP",
+        "logical_datum_cm": [
+          11250.0,
+          2500.0,
+          0.0
+        ],
+        "hull_socket_cm": [
+          10778.92,
+          6400.0,
+          1600.0
+        ],
+        "wall_cm": [
+          10698.9,
+          6400.0,
+          1600.0
+        ],
+        "previous_transverse_m": 2.0
+      }
+    ],
+    "pods": 4,
+    "radius_m": 7.586427154541015,
+    "clear_gap_m": 2.427656689453125,
+    "faces": 12776
+  },
+  {
+    "model": "DockLarge",
+    "ports": [
+      {
+        "socket": "XN",
+        "mesh_face": "XN",
+        "logical_datum_cm": [
+          -1250.0,
+          2500.0,
+          0.0
+        ],
+        "hull_socket_cm": [
+          -684.09,
+          7800.0,
+          2500.0
+        ],
+        "wall_cm": [
+          -625.5,
+          7800.0,
+          2500.0
+        ],
+        "previous_transverse_m": 8.0
+      },
+      {
+        "socket": "XP",
+        "mesh_face": "XP",
+        "logical_datum_cm": [
+          16250.0,
+          2500.0,
+          0.0
+        ],
+        "hull_socket_cm": [
+          15684.35,
+          7800.0,
+          2500.0
+        ],
+        "wall_cm": [
+          15625.89,
+          7800.0,
+          2500.0
+        ],
+        "previous_transverse_m": 8.0
+      }
+    ],
+    "pods": 6,
+    "radius_m": 8.2,
+    "clear_gap_m": 2.6239999999999997,
+    "faces": 19140
+  },
+  {
+    "model": "DockSuperheavy",
+    "ports": [
+      {
+        "socket": "XN",
+        "mesh_face": "XN",
+        "logical_datum_cm": [
+          -1250.0,
+          2500.0,
+          0.0
+        ],
+        "hull_socket_cm": [
+          -504.52,
+          2800.0,
+          4500.0
+        ],
+        "wall_cm": [
+          -327.11,
+          2800.0,
+          4500.0
+        ],
+        "previous_transverse_m": 17.205
+      },
+      {
+        "socket": "XP",
+        "mesh_face": "XP",
+        "logical_datum_cm": [
+          23750.0,
+          2500.0,
+          0.0
+        ],
+        "hull_socket_cm": [
+          23056.67,
+          7400.0,
+          5700.0
+        ],
+        "wall_cm": [
+          22997.29,
+          7400.0,
+          5700.0
+        ],
+        "previous_transverse_m": 16.492
+      }
+    ],
+    "pods": 6,
+    "radius_m": 8.2,
+    "clear_gap_m": 2.6239999999999997,
+    "faces": 19140
+  },
+  {
+    "model": "LogisticsTerminal",
+    "ports": [
+      {
+        "socket": "XN",
+        "mesh_face": "XN",
+        "logical_datum_cm": [
+          -1250.0,
+          2500.0,
+          0.0
+        ],
+        "hull_socket_cm": [
+          -732.59,
+          1050.0,
+          900.0
+        ],
+        "wall_cm": [
+          -644.42,
+          1050.0,
+          900.0
+        ],
+        "previous_transverse_m": 12.53
+      },
+      {
+        "socket": "XP",
+        "mesh_face": "XP",
+        "logical_datum_cm": [
+          6250.0,
+          2500.0,
+          0.0
+        ],
+        "hull_socket_cm": [
+          5902.76,
+          950.0,
+          300.0
+        ],
+        "wall_cm": [
+          5756.99,
+          950.0,
+          300.0
+        ],
+        "previous_transverse_m": 5.0
+      }
+    ],
+    "pods": 4,
+    "radius_m": 4.840999999999999,
+    "clear_gap_m": 1.5491199999999998,
+    "faces": 12776
+  },
+  {
+    "model": "ResearchLab",
+    "ports": [
+      {
+        "socket": "XN",
+        "mesh_face": "XN",
+        "logical_datum_cm": [
+          -1250.0,
+          -0.0,
+          0.0
+        ],
+        "hull_socket_cm": [
+          -874.29,
+          1130.0,
+          610.0
+        ],
+        "wall_cm": [
+          -691.86,
+          1130.0,
+          610.0
+        ],
+        "previous_transverse_m": 13.416
+      }
+    ],
+    "pods": 0,
+    "radius_m": 2.527292011260986,
+    "clear_gap_m": 0.85,
+    "faces": 24
+  },
+  {
+    "model": "HeroAcademy",
+    "ports": [
+      {
+        "socket": "XN",
+        "mesh_face": "XN",
+        "logical_datum_cm": [
+          -1250.0,
+          -0.0,
+          0.0
+        ],
+        "hull_socket_cm": [
+          -1152.77,
+          750.0,
+          840.0
+        ],
+        "wall_cm": [
+          -1007.47,
+          750.0,
+          840.0
+        ],
+        "previous_transverse_m": 11.314
+      }
+    ],
+    "pods": 4,
+    "radius_m": 2.1,
+    "clear_gap_m": 0.85,
+    "faces": 12752
+  },
+  {
+    "model": "CrewSupport",
+    "ports": [
+      {
+        "socket": "XN",
+        "mesh_face": "YP",
+        "logical_datum_cm": [
+          -1250.0,
+          -0.0,
+          0.0
+        ],
+        "hull_socket_cm": [
+          1250.0,
+          3223.97,
+          750.0
+        ],
+        "wall_cm": [
+          1250.0,
+          2580.78,
+          750.0
+        ],
+        "previous_transverse_m": 6.325
+      }
+    ],
+    "pods": 4,
+    "radius_m": 4.025182037353515,
+    "clear_gap_m": 1.2880582519531247,
+    "faces": 12752
+  },
+  {
+    "model": "DefensePlatform",
+    "ports": [
+      {
+        "socket": "XN",
+        "mesh_face": "YP",
+        "logical_datum_cm": [
+          -1250.0,
+          -0.0,
+          0.0
+        ],
+        "hull_socket_cm": [
+          1250.0,
+          3620.0,
+          1480.0
+        ],
+        "wall_cm": [
+          1250.0,
+          3392.47,
+          1480.0
+        ],
+        "previous_transverse_m": 22.627
+      }
+    ],
+    "pods": 0,
+    "radius_m": 4.475143798828125,
+    "clear_gap_m": 1.432046015625,
+    "faces": 24
+  },
+  {
+    "model": "RadarArray",
+    "ports": [
+      {
+        "socket": "XN",
+        "mesh_face": "XN",
+        "logical_datum_cm": [
+          -1250.0,
+          -0.0,
+          0.0
+        ],
+        "hull_socket_cm": [
+          -783.43,
+          940.0,
+          2030.0
+        ],
+        "wall_cm": [
+          -639.15,
+          940.0,
+          2030.0
+        ],
+        "previous_transverse_m": 19.698
+      }
+    ],
+    "pods": 4,
+    "radius_m": 3.450617874145508,
+    "clear_gap_m": 1.1041977197265624,
+    "faces": 12752
+  },
+  {
+    "model": "ShieldBastion",
+    "ports": [
+      {
+        "socket": "XN",
+        "mesh_face": "YP",
+        "logical_datum_cm": [
+          -1250.0,
+          -0.0,
+          0.0
+        ],
+        "hull_socket_cm": [
+          2500.0,
+          6045.0,
+          2840.0
+        ],
+        "wall_cm": [
+          2500.0,
+          5527.45,
+          2840.0
+        ],
+        "previous_transverse_m": 32.757
+      }
+    ],
+    "pods": 0,
+    "radius_m": 6.146775600433349,
+    "clear_gap_m": 1.9669681921386717,
+    "faces": 24
+  },
+  {
+    "model": "YardSmall",
+    "ports": [],
+    "pods": 4,
+    "radius_m": 7.246399536132812,
+    "clear_gap_m": 2.3188478515625,
+    "faces": 12728
+  },
+  {
+    "model": "DockStandard",
+    "ports": [],
+    "pods": 4,
+    "radius_m": 3.8763891105651855,
+    "clear_gap_m": 1.2404445153808594,
+    "faces": 12728
+  },
+  {
+    "model": "StorageVault",
+    "ports": [],
+    "pods": 4,
+    "radius_m": 3.416395080566406,
+    "clear_gap_m": 1.09324642578125,
+    "faces": 12728
+  }
+]
