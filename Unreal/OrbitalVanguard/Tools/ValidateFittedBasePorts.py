@@ -43,24 +43,39 @@ def run():
         return {c.static_mesh.get_name():c for c in base.get_components_by_class(u.StaticMeshComponent) if c.static_mesh}
     def reserve(kind,x,y,turn):
         return base.reserve_module(kind,u.IntVector(x,y,0),turn)
-    # Free trial still enforces storage headroom. Four independent stores allow IV.
-    for turn in range(4):
-        dx,dy=rotate(1,0,turn)
-        need(reserve("Corridor",3*dx,3*dy,turn),"시험 통로")
-        need(reserve("Storage",4*dx,4*dy,turn),"시험 창고")
-        elapsed(76)
-    for tech,duration in [(1,300),(2,600),(3,960)]:
-        need(base.prepare_trial_technology(tech) and base.upgrade_module(0),"코어 등급")
-        elapsed(duration+1)
-    for tech in (4,5,6):
-        need(base.prepare_trial_technology(tech),"함체 연구")
-    for i in range(8,0,-1): need(base.demolish_module(i),"시험 설비 회수")
+    # Bypass research/materials only. Normal placement still checks the connected grid.
+    base.set_editor_property("unlimited_construction",True)
     hull=next(c for c in ship.get_components_by_class(u.StaticMeshComponent)
               if c.static_mesh and c.static_mesh.get_name()=="SM_PC14_FullMesh")
     bounds=hull.static_mesh.get_bounding_box()
     ext=(bounds.max-bounds.min)*hull.get_world_scale()*.5
     half=u.Vector(*sorted([abs(ext.x),abs(ext.y),abs(ext.z)],reverse=True))
     report["corvette_half_cm"]=[half.x,half.y,half.z]
+    def sweep(start,end,heading):
+        return u.SystemLibrary.box_trace_single(world,start,end,half,u.Rotator(yaw=heading),
+            u.TraceTypeQuery.TRACE_TYPE_QUERY1,False,[],u.DrawDebugTrace.NONE,False)
+    def check_visible_lane(name,trim,path):
+        # The trim is deliberately non-colliding. Check its drawn triangles as well as the hull trace.
+        yard=name.startswith("Yard")
+        a,b=path["start"],path["end"]
+        margin=(half.x,half.y,half.z) if yard else (half.y,half.x,half.z)
+        lo=[min(a[i],b[i])-margin[i] for i in range(3)]
+        hi=[max(a[i],b[i])+margin[i] for i in range(3)]
+        if yard: lo[0]-=5000
+        else: hi[1]+=5000
+        for section in range(trim.get_num_sections(0)):
+            verts,indices,*_=u.ProceduralMeshLibrary.get_section_from_static_mesh(trim,0,section)
+            indices=list(indices)
+            masks=[]
+            for v in verts:
+                mask=0
+                for i,x in enumerate((v.x,v.y,v.z)):
+                    if x<lo[i]: mask|=1<<(2*i)
+                    if x>hi[i]: mask|=2<<(2*i)
+                masks.append(mask)
+            need(all(masks[i]&masks[j]&masks[k] for i,j,k in zip(indices[::3],indices[1::3],indices[2::3])),
+                 "장식 삼각형이 초계함 통행 범위와 겹침 "+name)
+        report.setdefault("trim_clear",[]).append(name)
     # Place the corridor with XP facing the selected module face.
     dirs={"XN":(1,0,0),"XP":(-1,0,2),"YN":(0,1,1),"YP":(0,-1,3)}
     verified_rims={}
@@ -117,19 +132,16 @@ def run():
                     for _ in range(6): yield
                     counts=dict(entrance=0,exit=0,missing_floor=0,other_floor=0)
                     heading=turn*90+(0 if name.startswith("Yard") else 90)
-                    def sweep(start,end):
-                        return u.SystemLibrary.box_trace_single(world,start,end,half,u.Rotator(yaw=heading),
-                            u.TraceTypeQuery.TRACE_TYPE_QUERY1,False,[],u.DrawDebugTrace.NONE,False)
                     for candidate in data["bay_trials"]:
                         start,end,floor=[u.MathLibrary.transform_location(transform,u.Vector(*candidate[k])) for k in ("start","end","floor")]
-                        incoming=sweep(start,end)
+                        incoming=sweep(start,end,heading)
                         if incoming:
                             counts["entrance"]+=1
                             continue
-                        if sweep(end,start):
+                        if sweep(end,start,heading):
                             counts["exit"]+=1
                             continue
-                        wall=sweep(end,floor-u.Vector(0,0,250))
+                        wall=sweep(end,floor-u.Vector(0,0,250),heading)
                         if not wall:
                             counts["missing_floor"]+=1
                             continue
@@ -138,6 +150,7 @@ def run():
                             break
                         counts["other_floor"]+=1
                     report["bays"].append(dict(model=name,turn=turn,path=path,counts=counts))
+                    if path and turn==0: check_visible_lane(name,components["SM_OV_Trim_"+name].static_mesh,path)
                     if not path: report["failures"].append(name+" 출입/바닥 "+str(turn))
                 if photo and turn==1:
                     elapsed(850)
@@ -150,7 +163,7 @@ def run():
                     eye=aim+n*(radius*.28)+side*(radius*1.5)+u.Vector(0,0,radius*.80)
                     cap.primitive_render_mode=u.SceneCapturePrimitiveRenderMode.PRM_USE_SHOW_ONLY_LIST
                     cap.clear_show_only_components()
-                    for component in (body,sleeve,corridor): cap.show_only_component(component)
+                    for component in (body,sleeve,corridor,components["SM_OV_Trim_"+name]): cap.show_only_component(component)
                     camera.set_actor_location_and_rotation(eye,u.MathLibrary.find_look_at_rotation(eye,aim),False,False)
                     need((cap.get_world_location()-eye).length()<1.,"촬영 위치")
                     light.set_actor_location(eye,False,True)
@@ -162,23 +175,35 @@ def run():
                 else:
                     need(base.cancel_construction(2) and base.cancel_construction(1),"공사 해제")
                 yield
+    base.set_editor_property("ignore_placement",True)
+    for name,kind,start,end,bottom in [
+        ("YardSmall","Yard",[-12000,0,1570],[-500,0,1570],[-500,0,-900]),
+        ("DockStandard","Dock",[0,9000,2240],[0,0,2240],[0,0,-900])]:
+        for turn in range(4):
+            need(reserve(kind,6,6,turn),"베이 배치 "+kind)
+            components=parts()
+            body=components["SM_OV_Base_"+name]
+            transform=body.get_world_transform()
+            if turn==0: check_visible_lane(name,components["SM_OV_Trim_"+name].static_mesh,dict(start=start,end=end))
+            for _ in range(6): yield
+            a,b,f=[u.MathLibrary.transform_location(transform,u.Vector(*v)) for v in (start,end,bottom)]
+            heading=turn*90+(0 if name.startswith("Yard") else 90)
+            need(not sweep(a,b,heading) and not sweep(b,a,heading) and sweep(b,f,heading),"초계함 왕복 및 바닥 "+name+str(turn))
+            report["bays"].append(dict(model=name,turn=turn,path=dict(start=start,end=end)))
+            need(base.cancel_construction(1),"베이 취소")
     # HUD draw frames are necessary for hitboxes. Use the normal action router.
     for _ in range(6): yield
     for action in ("BaseFill","BasePrevious","BaseTech_1","BaseSave"):
         need(hud.get_action_center(action).x<0,"기본 화면 "+action)
     report["ui"].append("기본 측면 창 없음")
-    for action in ("BaseOperations","BaseBuild","BaseResearch","BaseFiles"): hud.execute_ui_action(action)
-    for _ in range(6): yield
-    for action in ("BaseFill","BasePrevious","BaseTech_1","BaseSave"):
-        need(hud.get_action_center(action).x>0,"동시 창 "+action)
-    report["ui"].append("네 창 동시 열기")
-    hud.execute_ui_action("BaseWin1_Pin")
-    hud.execute_ui_action("BaseWin2_Min")
-    hud.execute_ui_action("BaseWin3_Close")
-    for _ in range(6): yield
-    need(hud.get_action_center("BaseTech_1").x<0 and hud.get_action_center("BaseSave").x<0
-         and hud.get_action_center("BasePrevious").x>0,"독립 창 조작")
-    report["ui"].append("최소화·닫기 후 다른 창 유지")
+    for index,action in enumerate(("BaseOperations","BaseBuild","BaseResearch","BaseFiles")):
+        hud.execute_ui_action(action)
+        redraw=time.monotonic()+8
+        while hud.get_action_center(f"BaseWin{index}_Close").x<0 and time.monotonic()<redraw: yield
+        need(hud.get_action_center(f"BaseWin{index}_Close").x>0, "활성 하단 창 "+action)
+        if index:
+            need(hud.get_action_center(f"BaseWin{index-1}_Close").x<0,"이전 하단 창 닫기")
+    report["ui"].append("하단 탭 네 종류 전환")
 
 def tick(_):
     try:
@@ -188,7 +213,7 @@ def tick(_):
         pass
     except Exception:
         report["failures"].append(traceback.format_exc())
-    report["passed"]=not report["failures"] and len(report["seams"])==80 and len(report["bays"])==24
+    report["passed"]=not report["failures"] and len(report["seams"])==80 and len(report["bays"])==32 and len(report.get("trim_clear",[]))==8
     (folder/"PIE.json").write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf8")
     u.unregister_slate_post_tick_callback(handle)
     u.SystemLibrary.quit_editor()

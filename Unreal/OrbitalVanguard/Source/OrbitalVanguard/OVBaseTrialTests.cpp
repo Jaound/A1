@@ -153,3 +153,103 @@ bool FOVBaseStage3::RunTest(const FString&)
 }
 
 #endif
+
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+
+#include "Editor.h"
+#include "GameFramework/HUDHitBox.h"
+#include "Engine/GameViewportClient.h"
+#include "UnrealClient.h"
+#include "Misc/AutomationTest.h"
+#include "Tests/AutomationEditorCommon.h"
+#include "OVController.h"
+#include "OVHUD.h"
+
+namespace
+{
+class FBaseWindowInputCheck : public IAutomationLatentCommand
+{
+public:
+    explicit FBaseWindowInputCheck(FAutomationTestBase& InTest) : Test(InTest) {}
+
+    bool Update() override
+    {
+        if (FPlatformTime::Seconds() > Deadline)
+        {
+            Test.AddError(FString::Printf(TEXT("Base HUD input timed out: started=%d dragged=%d clicked=%d"),Started,Moved,Clicked));
+            return true;
+        }
+        UWorld* World = GEditor->PlayWorld.Get();
+        AOVController* PC = World ? Cast<AOVController>(World->GetFirstPlayerController()) : nullptr;
+        AOVHUD* HUD = PC ? Cast<AOVHUD>(PC->GetHUD()) : nullptr;
+        if (!HUD) return false;
+
+        if (!Started)
+        {
+            Started = true;
+            if (!Test.TestTrue(TEXT("Start base trial"), PC->StartPlayScenario(TEXT("BaseTrial")))) return true;
+            Test.TestFalse(TEXT("Camera owns Q/E on entry"), HUD->IsBaseBuildMode());
+            HUD->ExecuteUIAction(TEXT("BaseBuild"));
+            Test.TestTrue(TEXT("Build catalog owns Q/E"), HUD->IsBaseBuildMode());
+            HUD->ExecuteUIAction(TEXT("BaseWin1_Min"));
+            Test.TestFalse(TEXT("Minimized catalog releases Q/E"), HUD->IsBaseBuildMode());
+            HUD->ExecuteUIAction(TEXT("BaseBuild"));
+            Test.TestTrue(TEXT("Restored catalog owns Q/E"), HUD->IsBaseBuildMode());
+            HUD->ExecuteUIAction(TEXT("BaseFiles"));
+            Test.TestFalse(TEXT("Switching tabs releases Q/E"), HUD->IsBaseBuildMode());
+            return false;
+        }
+
+        // The editor can throttle a background PIE viewport. Hit boxes belong to the last draw.
+        if (auto* Client = World->GetGameViewport(); Client && Client->Viewport) Client->Viewport->Draw();
+        const FHUDHitBox* Frame = HUD->GetHitBoxWithName(TEXT("BaseWin3_Frame"));
+        if (Clicked) return !Frame;
+        if (!Frame) return false;
+        const FVector2D Files = HUD->GetActionCenter(TEXT("BaseFiles"));
+        const FVector2D Operations = HUD->GetActionCenter(TEXT("BaseOperations"));
+        int32 Width, Height;
+        PC->GetViewportSize(Width, Height);
+        const double Scale = Width / (Operations.X + Files.X);
+        if (!Moved)
+        {
+            const FVector2D Close = HUD->GetActionCenter(TEXT("BaseWin3_Close"));
+            const FVector2D Grip = (Close - FVector2D(125,0)) * Scale;
+            if (!Test.TestTrue(TEXT("Begin drag from file window header"), HUD->BaseWindowPointer(Grip,true))) return true;
+            // Release far below the viewport to exercise the rendering clamp.
+            Test.TestTrue(TEXT("Release dragged window"), HUD->BaseWindowPointer(FVector2D(Grip.X,Height*2.),false));
+            Moved = true;
+            return false;
+        }
+        const FVector2D Bottom(Files.X*Scale,Height-1.);
+        if (!Frame->Contains(Bottom)) return false;
+        Test.TestTrue(TEXT("Window extends behind the file tab"), Frame->Contains(Files*Scale));
+        Test.TestEqual(TEXT("Button wins overlap"), HUD->GetHitActionAtCanvasPoint(Files), FName(TEXT("BaseFiles")));
+        const FVector2D Gutter(Files.X, Files.Y-17);
+        Test.TestEqual(TEXT("Menu consumes its gutter"), HUD->GetHitActionAtCanvasPoint(Gutter), FName(TEXT("BaseBarFrame")));
+        Test.TestFalse(TEXT("Toolbar blocks underlying window gestures"), HUD->BaseWindowPointer(Files*Scale,true));
+        Test.TestTrue(TEXT("UE dispatches file tab click through the overlap"), HUD->UpdateAndDispatchHitBoxClickEvents(Files*Scale,IE_Pressed));
+        Clicked = true;
+        return false;
+    }
+private:
+    FAutomationTestBase& Test;
+    const double Deadline = FPlatformTime::Seconds()+60.;
+    bool Started = false;
+    bool Moved = false;
+    bool Clicked = false;
+};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVBaseWindowInputTest, "OrbitalVanguard.Base.WindowInput",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FOVBaseWindowInputTest::RunTest(const FString&)
+{
+    if (GEditor->PlayWorld) { AddError(TEXT("An existing PIE session is active")); return false; }
+    ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/Maps/ControlRange")));
+    ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
+    ADD_LATENT_AUTOMATION_COMMAND(FBaseWindowInputCheck(*this));
+    ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
+    return true;
+}
+#endif

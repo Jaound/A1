@@ -111,14 +111,14 @@ FString AOVHUD::ShipDisplayName(const AOVShip* Ship)
  if(Ship->Systems && Ship->Systems->FactionId<0)return TEXT("중립 · ")+Ship->ShipName;
  return Ship->bFriendly?Ship->ShipName:TEXT("적 · ")+Ship->ShipName;
 }
-void AOVHUD::Button(FName N,const FString& L,float X,float Y,float W,bool Active,EOVTextRole TextRole,FLinearColor Tint)
+void AOVHUD::Button(FName N,const FString& L,float X,float Y,float W,bool Active,EOVTextRole TextRole,FLinearColor Tint,int32 HitPriority)
 {
  ActionCenters.Add(N,FVector2D(X+W*.5f,Y+13.5f));
  if(bTrackPracticeButtons)PracticeButtonWidths.Add(N,W);
  DrawRect(Active?FLinearColor(.03f,.4f,.55f,.95f):FLinearColor(.04f,.08f,.13f,.98f),X,Y,W,27);
  UFont* LabelFont=OVTypography::Font(TextRole);
  DrawText(FitLabel(LabelFont,L,W-12),Tint!=FLinearColor::Transparent?Tint:(Active?FLinearColor::White:Ink),X+6,Y+5,LabelFont);
- AddHitBox(FVector2D(X,Y)*UIScale,FVector2D(W,27)*UIScale,N,true,bDrawingOperationsModal?280:(N.ToString().StartsWith(TEXT("OpsReady_"))||N.ToString().StartsWith(TEXT("OpsCancel_")))?230:(bDrawingStarMap || (bStarMapOpen && (N==TEXT("StarMapToggle") || N==TEXT("TitleScreen") || N==TEXT("OpenTutorialGuide"))))?310:bDrawingPractice?220:bDrawingInterior?210:bDrawingDetails?110:10);
+ AddHitBox(FVector2D(X,Y)*UIScale,FVector2D(W,27)*UIScale,N,true,HitPriority!=INDEX_NONE?HitPriority:bDrawingOperationsModal?280:(N.ToString().StartsWith(TEXT("OpsReady_"))||N.ToString().StartsWith(TEXT("OpsCancel_")))?230:(bDrawingStarMap || (bStarMapOpen && (N==TEXT("StarMapToggle") || N==TEXT("TitleScreen") || N==TEXT("OpenTutorialGuide"))))?310:bDrawingPractice?220:bDrawingInterior?210:bDrawingDetails?110:10);
 }
 FName AOVHUD::GetHitActionAtCanvasPoint(FVector2D Point) const
 {
@@ -136,7 +136,7 @@ bool AOVHUD::IsOverPanel(float X,float Y) const
   return BaseDragWindow!=INDEX_NONE || BaseWindowAt(P)!=INDEX_NONE ||
    (ShowCommands && P.X>=8 && P.X<=FMath::Min(ViewportPixels.X/UIScale-8.,618.) &&
     P.Y>=ViewportPixels.Y/UIScale-190 && P.Y<=ViewportPixels.Y/UIScale-52) ||
-   P.Y<64 || (P.Y>ViewportPixels.Y/UIScale-46 && FMath::Abs(P.X-ViewportPixels.X/(2*UIScale))<FMath::Min(352.,ViewportPixels.X/(2*UIScale)));
+   P.Y<64 || BaseCommandBarBounds().IsInsideOrOn(P);
  }
  if(PickingShip())return false;
  if(bChoosingTransport||bChoosingTransfer)return true;

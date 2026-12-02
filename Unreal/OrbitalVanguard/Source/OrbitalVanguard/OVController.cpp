@@ -1695,7 +1695,8 @@ void AOVController::PlayerTick(float DeltaTime)
     int(WasInputKeyJustPressed(EKeys::MouseScrollUp))-int(WasInputKeyJustPressed(EKeys::MouseScrollDown)):0;
    const FVector pan(int(IsInputKeyDown(EKeys::W))-int(IsInputKeyDown(EKeys::S)),
                      int(IsInputKeyDown(EKeys::D))-int(IsInputKeyDown(EKeys::A)),0);
-   ApplyCameraInput(FVector2D::ZeroVector,pan,0,wheel,FApp::GetDeltaTime());
+   const int yaw=HUD->IsBaseBuildMode()?0:int(IsInputKeyDown(EKeys::E))-int(IsInputKeyDown(EKeys::Q));
+   ApplyCameraInput(FVector2D::ZeroVector,pan,yaw,wheel,FApp::GetDeltaTime());
    HUD->UpdateBaseView();
   }
   StepSimulation(DeltaTime); UpdateCombatPresentation(); return;

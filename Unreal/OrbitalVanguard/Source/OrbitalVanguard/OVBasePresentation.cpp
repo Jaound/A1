@@ -4,6 +4,9 @@
 #include "OVShip.h"
 #include "OVCalibration.h"
 #include "Components/PointLightComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Engine/DirectionalLight.h"
+#include "EngineUtils.h"
 #include "Math/OrientedBox.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -90,10 +93,40 @@ AOVBasePresentation::AOVBasePresentation()
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
 }
 
+void AOVBasePresentation::ConfigureTrialShadows()
+{
+    if (!OriginalShadowRanges.IsEmpty()) return;
+    for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It)
+    {
+        auto* Light = Cast<UDirectionalLightComponent>(It->GetLightComponent());
+        if (!Light || !Light->CastShadows || Light->Mobility != EComponentMobility::Movable) continue;
+        OriginalShadowRanges.Add({Light, Light->DynamicShadowDistanceMovableLight, Light->ShadowDistanceFadeoutFraction});
+        // The key carries the distant silhouette. Keep the fill's original cascade budget.
+        if (Light->ForwardShadingPriority > 0)
+            Light->SetDynamicShadowDistanceMovableLight(FMath::Max(120000.f, Light->DynamicShadowDistanceMovableLight));
+        Light->SetShadowDistanceFadeoutFraction(FMath::Max(.3f, Light->ShadowDistanceFadeoutFraction));
+    }
+}
+
+void AOVBasePresentation::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    for (const auto& Previous : OriginalShadowRanges)
+    {
+        if (auto* Light = Previous.Light.Get())
+        {
+            Light->SetDynamicShadowDistanceMovableLight(Previous.Distance);
+            Light->SetShadowDistanceFadeoutFraction(Previous.Fade);
+        }
+    }
+    Super::EndPlay(EndPlayReason);
+}
+
 void AOVBasePresentation::InitializeModules()
 {
     Assets.SetNum(UE_ARRAY_COUNT(MeshesByKind));
     SleeveAssets.SetNum(Assets.Num());
+    ExteriorAssets.SetNum(Assets.Num());
+    ConfigureTrialShadows();
     OriginalModels.Reset();
     for (const TCHAR* path : MeshesByKind)
         OriginalModels.Add(FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(FString(path))));
@@ -385,6 +418,8 @@ void AOVBasePresentation::RefreshMeshes()
     BayFixtures.Reset();
     for (const auto& sleeve:PortSleeves) if (sleeve) sleeve->DestroyComponent();
     PortSleeves.Reset();
+    for (const auto& Exterior : Exteriors) if (Exterior) Exterior->DestroyComponent();
+    Exteriors.Reset();
     for (const auto& Mesh : Meshes) Mesh->DestroyComponent();
     Meshes.Reset();
     const auto& modules=Build.Modules();
@@ -439,6 +474,26 @@ void AOVBasePresentation::RefreshMeshes()
             }
         }
         PortSleeves.Add(sleeve);
+        UStaticMeshComponent* Exterior = nullptr;
+        if (Assets[index] && index >= static_cast<int32>(OVBase::Kind::Storage))
+        {
+            if (!ExteriorAssets[index])
+            {
+                FString Path(MeshesByKind[index]);
+                Path.ReplaceInline(TEXT("/Base/"),TEXT("/Base/Exterior/"));
+                Path.ReplaceInline(TEXT("SM_OV_Base_"),TEXT("SM_OV_Trim_"));
+                ExteriorAssets[index] = LoadObject<UStaticMesh>(nullptr,*Path);
+            }
+            if (ExteriorAssets[index])
+            {
+                Exterior = NewObject<UStaticMeshComponent>(this);
+                Exterior->SetupAttachment(Mesh);
+                Exterior->SetStaticMesh(ExteriorAssets[index]);
+                Exterior->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Exterior->RegisterComponent();
+            }
+        }
+        Exteriors.Add(Exterior);
         if (Asset)
         {
             Mesh->SetCollisionProfileName(TEXT("BlockAll"));
@@ -489,6 +544,11 @@ void AOVBasePresentation::UpdateConstructionVisuals()
         for(const auto& child:mesh->GetAttachChildren())
             if(child && child->ComponentHasTag(TEXT("BayFixture")))
                 child->SetVisibility(child->GetComponentLocation().Z<=top,true);
+        if (auto* Exterior = Exteriors[i].Get())
+        {
+            Exterior->SetCustomPrimitiveDataFloat(0,top);
+            Exterior->SetCustomPrimitiveDataFloat(1,OVBase::Completed(item)?0.f:1.f);
+        }
         if (OVBase::Completed(item))
         {
             mesh->SetCustomPrimitiveDataFloat(1,0.f);

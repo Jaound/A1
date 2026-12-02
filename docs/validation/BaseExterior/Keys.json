@@ -1,0 +1,35 @@
+{
+  "samples": [
+    {
+      "mode": "base",
+      "key": "E",
+      "delta": 7.69,
+      "passed": true
+    },
+    {
+      "mode": "build",
+      "key": "Q",
+      "delta": 0.0,
+      "passed": true
+    },
+    {
+      "mode": "minimized",
+      "key": "Q",
+      "delta": -5.51,
+      "passed": true
+    },
+    {
+      "mode": "restored",
+      "key": "E",
+      "delta": 0.0,
+      "passed": true
+    },
+    {
+      "mode": "files",
+      "key": "E",
+      "delta": 5.05,
+      "passed": true
+    }
+  ],
+  "passed": true
+}

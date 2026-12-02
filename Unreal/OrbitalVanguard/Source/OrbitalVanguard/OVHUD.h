@@ -27,6 +27,7 @@ public:
  void UpdateBaseView();
  bool BaseWindowPointer(FVector2D Pixel, bool bPress);
  bool HasDockPrompt() const { return DockTargetId!=INDEX_NONE; }
+ bool IsBaseBuildMode() const { return BaseWindowOrder.Contains(1) && !BaseWindows[1].bMinimized; }
  bool HasBasePlacement() const { return BasePick!=0 || BaseRouteCell.IsSet() || BaseRemoval!=0; }
  void CancelBasePlacement();
  bool InspectBaseAt(FVector2D Pixel);
@@ -277,6 +278,7 @@ private:
  bool bBaseAllFacilities=false;
  int32 BaseLabPage=0, BaseHullChoice=0, BaseBerthChoice=0, BaseTechChoice=1, BaseTreeScroll=0, BaseOpsPage=0;
  bool bBaseInstantResearch=false;
+ FBox2D BaseCommandBarBounds() const;
  int32 BaseWindowAt(FVector2D Point) const;
  void OpenBaseWindow(int32 Index);
  void DrawBaseWindow(int32 Index, int32 Priority);
@@ -305,5 +307,5 @@ private:
  void DrawPhase2C();
  static float FleetPanelWidth(float ScreenWidth) { return FMath::Clamp(ScreenWidth-640.f,210.f,450.f); }
  void DrawExternal(float X,float Y,float W);
- void Button(FName Name,const FString& Label,float X,float Y,float W,bool Active=false,EOVTextRole TextRole=EOVTextRole::Button,FLinearColor Tint=FLinearColor::Transparent);
+ void Button(FName Name,const FString& Label,float X,float Y,float W,bool Active=false,EOVTextRole TextRole=EOVTextRole::Button,FLinearColor Tint=FLinearColor::Transparent,int32 HitPriority=INDEX_NONE);
 };

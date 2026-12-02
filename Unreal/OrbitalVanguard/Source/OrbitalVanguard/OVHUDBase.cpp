@@ -171,8 +171,16 @@ void AOVHUD::ToggleBaseView()
     CancelPointerDrag();
 }
 
+FBox2D AOVHUD::BaseCommandBarBounds() const
+{
+    const FVector2D screen=ViewportPixels/UIScale;
+    const double half=FMath::Min(screen.X*.5,352.);
+    return FBox2D(FVector2D(screen.X*.5-half,screen.Y-44),FVector2D(screen.X*.5+half,screen.Y-4));
+}
+
 int32 AOVHUD::BaseWindowAt(FVector2D point) const
 {
+    if(BaseCommandBarBounds().IsInsideOrOn(point)) return INDEX_NONE;
     for (int i=BaseWindowOrder.Num()-1;i>=0;--i)
     {
         const int id=BaseWindowOrder[i];
@@ -747,9 +755,9 @@ void AOVHUD::UpdateBaseView()
     if ((pressed(EKeys::Two) || pressed(EKeys::F3))) pc->Action(TEXT("Speed2"));
     if ((pressed(EKeys::Three) || pressed(EKeys::F4))) pc->Action(TEXT("Speed3"));
     if (pressed(EKeys::Home)) pc->FrameEngagement();
-    if (pressed(EKeys::Q) || pressed(EKeys::E) || pressed(EKeys::R) || pressed(EKeys::F))
-        BaseRouteCell.Reset();
-    BaseTurns = (BaseTurns+4+int(pressed(EKeys::E))-int(pressed(EKeys::Q)))%4;
+    const int turn=IsBaseBuildMode()?int(pressed(EKeys::E))-int(pressed(EKeys::Q)):0;
+    if (turn || pressed(EKeys::R) || pressed(EKeys::F)) BaseRouteCell.Reset();
+    BaseTurns=(BaseTurns+4+turn)%4;
     BaseLayer = FMath::Clamp(BaseLayer+int(pressed(EKeys::R))-int(pressed(EKeys::F)),-8,8);
     float x,y;
     if (pc->IsInputKeyDown(EKeys::MiddleMouseButton) || !pressed(EKeys::LeftMouseButton) || !pc->GetMousePosition(x,y)) return;
@@ -978,9 +986,6 @@ void AOVHUD::DrawBaseView()
         const float duration=BasePresentation->ResearchSeconds(job.Tech);
         if(duration>0) labels[2]+=FString::Printf(TEXT(" · %d%%"),FMath::Clamp(FMath::FloorToInt(100.f*(1.f-job.Time/duration)),0,100));
     }
-    const float slot=FMath::Min(width/4.f,176.f);
-    DrawPanelFrame(width*.5f-2*slot,height-44,4*slot,40,PanelColor,AccentColor,true,true,true);
-    for(int id=0;id<4;++id) Button(WindowActions[id],labels[id],width*.5f+(id-2)*slot+2,height-37,slot-4,BaseWindowOrder.Contains(id));
     for (int z=0;z<BaseWindowOrder.Num();++z) DrawBaseWindow(BaseWindowOrder[z],30+z*3);
     if (!BaseNotice.IsEmpty() && !HasDockPrompt()){
         float nw=0,nh=0;GetTextSize(BaseNotice,nw,nh,OVTypography::Font(EOVTextRole::Body));
@@ -988,6 +993,14 @@ void AOVHUD::DrawBaseView()
         DrawRect(AccentColor,11,height-103,3,22);
         DrawText(FitLabel(OVTypography::Font(EOVTextRole::Body),BaseNotice,width-38.f),FLinearColor::White,20,height-100,OVTypography::Font(EOVTextRole::Body));
     }
+    const FBox2D bar=BaseCommandBarBounds();
+    const float slot=bar.GetSize().X*.25f;
+    constexpr int barPriority=90; // Above floating windows, below the docking modal.
+    DrawPanelFrame(bar.Min.X,bar.Min.Y,4*slot,bar.GetSize().Y,PanelColor.CopyWithNewOpacity(1.f),AccentColor,true,true,true);
+    AddHitBox(bar.Min*UIScale,bar.GetSize()*UIScale,TEXT("BaseBarFrame"),true,barPriority);
+    for(int id=0;id<4;++id)
+        Button(WindowActions[id],labels[id],bar.Min.X+id*slot+2,bar.Min.Y+7,slot-4,BaseWindowOrder.Contains(id),
+            EOVTextRole::Button,FLinearColor::Transparent,barPriority+1);
     if(HasDockPrompt()) DrawDockPrompt();
 }
 
@@ -998,9 +1011,9 @@ void AOVHUD::DrawBaseWindow(int32 id,int32 priority)
     const float designW=id==2?820.f:(id<=1 || id==5)?495.f:225.f;
     const float designH=(id<2 || id==5)?429.f:id==2?375.f:id==4?405.f:140.f;
     win.Size.X=FMath::Clamp(win.Size.X,FMath::Min(designW*.72,double(screenW)),double(screenW));
-    win.Size.Y=FMath::Clamp(win.Size.Y,FMath::Min(designH*.72+38,double(screenH-110)),double(screenH-110));
+    win.Size.Y=FMath::Clamp(win.Size.Y,FMath::Min(designH*.72+38,double(screenH-64)),double(screenH-64));
     win.Position.X=FMath::Clamp(win.Position.X,0.,FMath::Max(0.,screenW-win.Size.X));
-    win.Position.Y=FMath::Clamp(win.Position.Y,64.,FMath::Max(64.,screenH-45-(win.bMinimized?32.:win.Size.Y)));
+    win.Position.Y=FMath::Clamp(win.Position.Y,64.,FMath::Max(64.,screenH-(win.bMinimized?32.:win.Size.Y)));
     const float X=win.Position.X,Y=win.Position.Y,W=win.Size.X,H=win.bMinimized?32:win.Size.Y;
     const auto tag=[id](FName n){return FName(*FString::Printf(TEXT("BaseWin%d_%s"),id,*n.ToString()));};
     DrawRect(PanelColor,X,Y,W,H);

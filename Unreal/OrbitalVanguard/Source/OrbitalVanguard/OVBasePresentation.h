@@ -6,6 +6,7 @@
 #include "OVBasePresentation.generated.h"
 
 class AOVShip;
+class UDirectionalLightComponent;
 class UStaticMeshComponent;
 class UStaticMesh;
 
@@ -32,6 +33,7 @@ class AOVBasePresentation : public AActor
 public:
     AOVBasePresentation();
     void InitializeModules();
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     UFUNCTION(BlueprintCallable) bool OrderHull(int32 Index, FName Hull);
     UFUNCTION(BlueprintCallable) bool CancelQueuedHull(FGuid Id);
     int32 HullWorkPoints(int32 Index, FName Hull) const;
@@ -107,6 +109,16 @@ public:
     OVBase::BuildState Build{false}; // 건설 시험장 전용. 일반 BuildState는 비용을 청구한다.
 
 private:
+    struct FOriginalShadowRange
+    {
+        TWeakObjectPtr<UDirectionalLightComponent> Light;
+        float Distance;
+        float Fade;
+    };
+    TArray<FOriginalShadowRange> OriginalShadowRanges;
+    void ConfigureTrialShadows();
+    UPROPERTY() TArray<TObjectPtr<UStaticMesh>> ExteriorAssets;
+    UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Exteriors;
     void StartWaitingOrders();
     void SyncYardVisuals();
     void InstallBayLights();

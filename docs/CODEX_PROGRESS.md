@@ -874,3 +874,7 @@ SSD 작업본의 시작 커밋은 `e8bb100`이다. 기존 HUD·프리뷰·설정
 기준 af30093. 조선소 함체 카드, 도크 함선 선택과 서비스 상태, 연결 시설 간 이동, 코어·창고 증설 비교, 연구소 작업과 계통도 연결, 운영 주의 목록을 연결했다. 연구 중 철거 차단과 복수 선행 기술을 명령과 표시에서 대조한다. 검증 스크립트는 Unreal/OrbitalVanguard/Tools/ValidateBaseStage4.py. 결과는 BaseTrial4 검증 기록에 남긴다.
 
 시설 창 최종 검증은 전체 자동 170/170, 기지 PIE 172/172, Windows Development 패키징 통과. 패키지에서 HUD를 통해 조선소 주문과 연구 창을 렌더했다. 화면과 재현 범위는 docs/validation/BaseTrial4/FacilityPanels와 같은 단계의 README에 있다.
+
+### 2026-12-02 기지 연결부·하부 외장과 원거리 그림자
+
+16종의 기지 모듈에 연결 트러스 또는 하부 장갑을 추가하고 기지 주광의 그림자 범위와 전환을 조정했다. OVBasePresentation, OVController, OVHUDBase 및 Base/Exterior 자산과 Tools의 외장 생성·검사 스크립트에 반영했다. Q/E 카메라·배치 회전과 하단 버튼 입력 우선순위를 검증했다. 에디터·게임 빌드, Windows Development 패키징, 기지 PIE 172/172, 접합 80/80, 초계함 출입 공간 32/32, Q/E 입력 5/5가 통과했다. DX12 패키지를 열었고 사용자 입력이 우선되어 패키지에서의 수동 클릭 재현은 미완료다. 재생성 방법·전후 화면·검증 범위는 docs/validation/BaseExterior/README.md에 있다.
