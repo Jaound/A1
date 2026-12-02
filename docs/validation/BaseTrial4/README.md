@@ -101,3 +101,7 @@ SSD 프로젝트 루트(`I:/2026_2/GDD/A1/Unreal/OrbitalVanguard`)에서 UE 5.8.
 - 연구소에서 현재 연구와 대기 작업을 클릭하면 해당 기술을 선택한 상태로 계통도를 연다. 복합 항공함체 및 전략 미사일 함체의 두 번째 선행 조건도 선과 문구로 표시한다. 연구 등 진행 중인 작업이 철거를 막으면 확정 버튼을 숨기고 이유를 안내한다.
 - 물류·방어·레이더·방호는 배치와 연결 상태를 표시한다. 성계 간 운송 및 기지 방어 전투는 후속 단계다.
 - UE 5.8 Win64 Development Editor·Game 및 커밋 대상 소스 격리 Editor 빌드 성공. ControlRange에서 `ValidateBaseStage4.py`를 실행한 PIE 검사 172/172 통과. 새 10개 검사는 실제 HUD 명령으로 두 번째 조선소에만 주문, 통로에서 이웃 시설로 이동, 연구소 작업 클릭과 철거 차단, 주의 목록, 접안 예약 함선 선택 화면을 확인했다.
+
+- 전체 C++ 자동화 `Automation RunTests OrbitalVanguard` (NullRHI) 170/170 통과. 성공 120, 경고를 포함한 성공 50, 실패·미실행 0.
+- Windows Development 패키지 생성 성공. 첫 cook에서 동시에 실행된 PIE와 자산 레지스트리 임시 파일이 충돌했다. PIE 종료 후 같은 패키징 명령을 단독으로 재실행해 ExitCode 0을 확인했다.
+- 패키지 실행 경로는 `OrbitalVanguard-Playtests/BaseFacilityPanels-20261202/Windows/OrbitalVanguard.exe -OVPlayScene=BaseTrial`이다. 실행된 시험장의 초기 화면을 확인했다. 마우스 검증 중 다른 앱으로 포커스가 바뀌었다. 별도로 동일 패키지를 오프스크린으로 실행해 HUD 명령으로 운영 편성 준비 → 소형 조선소 선택 → 초계함 주문 → 연구 창 열기를 수행했다. [선택 윤곽과 45초 건조 주문](FacilityPanels/Yard.png), [연구 계통도와 조선소 창 동시 표시](FacilityPanels/Tree.png). 휠과 선박 선택을 포함한 패키지 수동 조작 전 과정은 미검증이다.

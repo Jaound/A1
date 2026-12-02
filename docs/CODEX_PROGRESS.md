@@ -872,3 +872,5 @@ SSD 작업본의 시작 커밋은 `e8bb100`이다. 기존 HUD·프리뷰·설정
 ### 2026-12-02 건물 개별 창 후속
 
 기준 af30093. 조선소 함체 카드, 도크 함선 선택과 서비스 상태, 연결 시설 간 이동, 코어·창고 증설 비교, 연구소 작업과 계통도 연결, 운영 주의 목록을 연결했다. 연구 중 철거 차단과 복수 선행 기술을 명령과 표시에서 대조한다. 검증 스크립트는 Unreal/OrbitalVanguard/Tools/ValidateBaseStage4.py. 결과는 BaseTrial4 검증 기록에 남긴다.
+
+시설 창 최종 검증은 전체 자동 170/170, 기지 PIE 172/172, Windows Development 패키징 통과. 패키지에서 HUD를 통해 조선소 주문과 연구 창을 렌더했다. 화면과 재현 범위는 docs/validation/BaseTrial4/FacilityPanels와 같은 단계의 README에 있다.
