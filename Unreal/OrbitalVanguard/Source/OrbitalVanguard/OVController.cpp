@@ -1364,15 +1364,30 @@ void AOVController::HandleRightMove(bool Pressed, FVector2D Cursor, bool InWorld
 
 bool AOVController::InputKey(const FInputKeyEventArgs& Params)
 {
- if (auto* HUD=Cast<AOVHUD>(GetHUD()); HUD && HUD->IsBaseViewOpen() && Params.Key!=EKeys::MiddleMouseButton)
+ auto* baseHUD=Cast<AOVHUD>(GetHUD());
+ if (baseHUD && baseHUD->HasDockPrompt())
  {
-  if (Params.Viewport && Params.Key==EKeys::LeftMouseButton && (Params.Event==IE_Pressed || Params.Event==IE_Released))
+  if (Params.Key==EKeys::Escape && Params.Event==IE_Pressed) baseHUD->CloseDockPrompt();
+  if (Params.Key==EKeys::LeftMouseButton) return Super::InputKey(Params);
+  return true;
+ }
+ if (baseHUD && baseHUD->IsBaseViewOpen() && Params.Viewport)
+ {
+  FIntPoint pixel;
+  Params.Viewport->GetMousePos(pixel);
+  const bool press=Params.Event==IE_Pressed || Params.Event==IE_DoubleClick;
+  if (Params.Key==EKeys::LeftMouseButton && (press || Params.Event==IE_Released) &&
+      baseHUD->BaseWindowPointer(FVector2D(pixel),press)) return true;
+  if (baseHUD->HasBasePlacement())
   {
-   FIntPoint pixel;
-   Params.Viewport->GetMousePos(pixel);
-   if (HUD->BaseWindowPointer(FVector2D(pixel),Params.Event==IE_Pressed)) return true;
+   if (press && Params.Key==EKeys::RightMouseButton && !baseHUD->IsOverPanel(pixel.X,pixel.Y))
+   {
+    baseHUD->CancelBasePlacement();
+    CancelRightMove();
+    return true;
+   }
+   if (Params.Key!=EKeys::MiddleMouseButton) return Super::InputKey(Params);
   }
-  return Super::InputKey(Params);
  }
  if(auto* UI=Cast<AOVHUD>(GetHUD()); UI&&UI->IsAddedUIEditing())
  {
@@ -1417,7 +1432,10 @@ bool AOVController::InputKey(const FInputKeyEventArgs& Params)
     bFleetDrag=false;
     if(Inside && !OverUI && Params.Viewport->HasFocus()) {
      if(FVector2D::Distance(FleetDragStart,Cursor)>=6)
+     {
       SelectFleetRectangle(FleetDragStart,Cursor,bFleetDragAdd);
+      if (HUD && HUD->IsBaseViewOpen()) HUD->bBaseShipCommands=Selected!=nullptr;
+     }
      else {
       FHitResult Hit;
       GetHitResultAtScreenPosition(Cursor,ECC_Visibility,false,Hit);
@@ -1427,7 +1445,9 @@ bool AOVController::InputKey(const FInputKeyEventArgs& Params)
        const int32 I=FCString::Atoi(*Marker.ToString().Mid(10));
        if(Ships.IsValidIndex(I)) Pick=Ships[I];
       }
+      if (HUD && HUD->IsBaseViewOpen() && !Pick && !bFleetDragAdd && HUD->InspectBaseAt(Cursor)) return true;
       SelectShipFromUser(Pick,bFleetDragAdd);
+      if (HUD && HUD->IsBaseViewOpen()) HUD->bBaseShipCommands=Selected!=nullptr;
      }
     }
     return true;
@@ -1465,6 +1485,8 @@ bool AOVController::InputKey(const FInputKeyEventArgs& Params)
   {
    const bool Shift=Params.Viewport && (Params.Viewport->KeyState(EKeys::LeftShift)||Params.Viewport->KeyState(EKeys::RightShift));
    const bool Ctrl=Params.Viewport && (Params.Viewport->KeyState(EKeys::LeftControl)||Params.Viewport->KeyState(EKeys::RightControl));
+   if (Pressed && Inside && !OverUI && !Shift && !Ctrl && HUD && !bPlacing &&
+       InputMode==EOVInputMode::None && !RightMove.bActive && HUD->RequestDockAt(Cursor)) return true;
    HandleRightMove(Pressed,Cursor,Inside&&!OverUI&&(Pressed||Params.Viewport->HasFocus()),Shift,Ctrl);
    return true;
   }
@@ -1653,11 +1675,22 @@ void AOVController::PlayerTick(float DeltaTime)
  AOVHUD* HUD=Cast<AOVHUD>(GetHUD());
  if(HUD && HUD->IsBaseViewOpen())
  {
-  CancelRightMove(); bFleetDrag=false;
-  if (!Focused) { OrbitGesture={}; HUD->CancelBaseWindowDrag(); }
+  if (!Focused || HUD->HasDockPrompt()) { CancelRightMove(); bFleetDrag=false; OrbitGesture={}; HUD->CancelBaseWindowDrag(); }
   else
   {
    if (Inside) UpdateOrbit(Cursor);
+   if (RightMove.bActive) UpdateRightMove(Cursor);
+   if (bFleetDrag) FleetDragEnd=Cursor;
+   if(InputMode==EOVInputMode::Target && Inside && WasInputKeyJustPressed(EKeys::LeftMouseButton) && !HUD->IsOverPanel(MX,MY)) {
+    FHitResult hit;
+    if(GetHitResultAtScreenPosition(Cursor,ECC_Visibility,false,hit))
+     if(auto* target=Cast<AOVShip>(hit.GetActor())) SetTarget(target);
+   }
+   if (bPlacing && !HUD->HasBasePlacement()) {
+    UpdatePreview();
+    if (Inside && !HUD->IsOverPanel(MX,MY) &&
+        (WasInputKeyJustPressed(EKeys::LeftMouseButton) || WasInputKeyJustPressed(EKeys::Enter))) ConfirmMove();
+   }
    const int wheel=Inside && !HUD->IsOverPanel(MX,MY) ?
     int(WasInputKeyJustPressed(EKeys::MouseScrollUp))-int(WasInputKeyJustPressed(EKeys::MouseScrollDown)):0;
    const FVector pan(int(IsInputKeyDown(EKeys::W))-int(IsInputKeyDown(EKeys::S)),

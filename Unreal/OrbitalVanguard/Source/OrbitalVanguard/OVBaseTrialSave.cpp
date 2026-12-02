@@ -20,7 +20,7 @@
 namespace
 {
 constexpr int32 SaveMagic=0x4f564254;
-constexpr int32 SaveVersion=2;
+constexpr int32 SaveVersion=3;
 
 struct VesselSnapshot
 {
@@ -101,6 +101,8 @@ bool AOVBasePresentation::SaveTrial(FString& message) const
     uint8 charge=Build.Charges()?1:0;
     auto stock=Build.Available();
     data << magic << version << count << next << research << charge;
+    uint8 testLayout=bTestLayout?1:0;
+    data << testLayout;
     Stock(data,stock);
     for (auto item:Build.Modules()) Record(data,item);
     auto orders=Orders;auto science=Science;TArray<VesselSnapshot> vessels;
@@ -141,7 +143,7 @@ bool AOVBasePresentation::SaveTrial(FString& message) const
         message=TEXT("저장 파일을 쓰지 못했습니다.");
         return false;
     }
-    message=TEXT("기지 시험장을 저장했습니다.");
+    message=bTestLayout?TEXT("개발 옵션을 사용한 시험 배치를 저장했습니다."):TEXT("기지 시험장을 저장했습니다.");
     return true;
 }
 
@@ -169,8 +171,10 @@ bool AOVBasePresentation::LoadTrial(FString& message)
     uint8 charge=0;
     OVBase::Resources stock;
     reader << magic << version << count << next << research << charge;
+    uint8 testLayout=0;
+    if(version>=3)reader << testLayout;
     Stock(reader,stock);
-    if (reader.IsError() || magic!=SaveMagic || (version!=1 && version!=SaveVersion) || count<1 || count>177 || charge>1)
+    if (reader.IsError() || magic!=SaveMagic || (version<1 || version>SaveVersion) || count<1 || count>(testLayout?data.Num()/32:177) || charge>1 || testLayout>1)
     {
         message=TEXT("지원하지 않는 저장 형식입니다. 현재 기지를 유지합니다.");
         return false;
@@ -184,7 +188,7 @@ bool AOVBasePresentation::LoadTrial(FString& message)
     reader << checksum;
     if (reader.IsError() || reader.Tell()!=reader.TotalSize() ||
         checksum!=FCrc::MemCrc32(data.GetData(),data.Num()-sizeof(checksum)) ||
-        !restored.Restore(std::move(modules),stock,research,charge!=0,next))
+        !restored.Restore(std::move(modules),stock,research,charge!=0,next,testLayout!=0))
     {
         message=TEXT("저장된 배치나 공사 기록이 올바르지 않습니다. 현재 기지를 유지합니다.");
         return false;
@@ -199,8 +203,8 @@ bool AOVBasePresentation::LoadTrial(FString& message)
     for(int i=0;i<orders.Num();++i){
         const auto& o=orders[i];const auto& v=vessels[i];FOVHullMetadata meta;
         if(!o.Id.IsValid()||ids.Contains(o.Id)||!OVCalibration::GetHullMetadata(o.Hull,meta)||
-            (o.RefitYard&&!validModule(o.RefitYard))||!FMath::IsFinite(o.LateralCm)||o.ApproachLeg<0||o.ApproachLeg>2||uint8(o.Phase)>uint8(EOVBayPhase::Refitting)||!FMath::IsFinite(o.Time)||o.Time<0||
-            (o.Phase!=EOVBayPhase::Field&&!validModule(o.Facility))||v.Present==(o.Phase==EOVBayPhase::Building)||
+            (o.RefitYard&&!validModule(o.RefitYard))||!FMath::IsFinite(o.LateralCm)||o.ApproachLeg<0||o.ApproachLeg>2||uint8(o.Phase)>uint8(EOVBayPhase::Queued)||!FMath::IsFinite(o.Time)||o.Time<0||
+            (o.Phase!=EOVBayPhase::Field&&!validModule(o.Facility))||v.Present==(o.Phase==EOVBayPhase::Building || o.Phase==EOVBayPhase::Queued)||
             (v.Present&&(v.Position.ContainsNaN()||v.Rotation.ContainsNaN()||!FMath::IsFinite(v.Hull)||v.Hull<=0)))return false;
         ids.Add(o.Id);
     }
@@ -236,6 +240,7 @@ bool AOVBasePresentation::LoadTrial(FString& message)
         }
     }
     Build=MoveTemp(restored);Science=MoveTemp(science);Orders=MoveTemp(orders);
+    bTestLayout=testLayout!=0;
     RefreshMeshes();
     for(int i=0;i<Orders.Num();++i){
         auto& o=Orders[i];auto* s=o.Ship.Get();if(!s)continue;const auto& v=vessels[i];

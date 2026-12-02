@@ -79,7 +79,7 @@ int32 AOVBasePresentation::UsedPoints(int32 i) const
 {
     if(i<0||i>=ModuleCount())return 0;
     const auto& m=Build.Modules()[i]; int used=0;
-    for(const auto& o:Orders) if(o.Facility==m.Id || o.RefitYard==m.Id) used+=Points(m.Type,Size(o.Hull));
+    for(const auto& o:Orders) if(o.Phase!=EOVBayPhase::Queued && (o.Facility==m.Id || o.RefitYard==m.Id)) used+=Points(m.Type,Size(o.Hull));
     return used;
 }
 FString AOVBasePresentation::ShipOffer(FName hull) const
@@ -122,15 +122,54 @@ bool AOVBasePresentation::OrderHull(int32 i,FName hull)
     if(i<0||i>=ModuleCount())return Reject(TEXT("조선소 선택 필요"));
     const auto& m=Build.Modules()[i]; const int size=Size(hull),grade=Grade(m.Type);
     if(!Yard(m.Type)||!size||size>grade||(grade==4&&size<3))return Reject(TEXT("조선소가 지원하지 않는 체급"));
-    if(m.Remaining>0||!IsModuleConnected(i))return Reject(TEXT("조선소 공사 중 또는 단절"));
     if(!Build.HasTechnology(Required(hull)))return Reject(TEXT("함체 기술 필요"));
-    const int points=Points(m.Type,size);
-    if(UsedPoints(i)+points>Capacity(m.Type))return Reject(TEXT("빈 작업칸 부족"));
-    float offset=0;
-    if(!FitBerth(i,hull,offset))return Reject(TEXT("함체가 들어갈 빈 베이 공간 부족"));
-    if(!Build.Pay(Price(hull)))return Reject(TEXT("건조 자원 부족"));
-    auto& o=Orders.AddDefaulted_GetRef();o.Id=FGuid::NewGuid();o.Hull=hull;o.Facility=m.Id;o.LateralCm=offset;o.Total=o.Time=BuildSeconds(size);
-    OperationMessage=TEXT("건조 시작");return true;
+    auto& order=Orders.AddDefaulted_GetRef();
+    order.Id=FGuid::NewGuid();
+    order.Hull=hull;
+    order.Facility=m.Id;
+    order.Phase=EOVBayPhase::Queued;
+    order.Total=order.Time=BuildSeconds(size);
+    StartWaitingOrders();
+    OperationMessage=order.Phase==EOVBayPhase::Queued ? order.Wait : TEXT("건조 시작");
+    return true;
+}
+
+int32 AOVBasePresentation::HullWorkPoints(int32 index,FName hull) const
+{
+    return Points(Build.Modules()[index].Type,Size(hull));
+}
+
+bool AOVBasePresentation::CancelQueuedHull(FGuid id)
+{
+    const int index=Orders.IndexOfByPredicate([id](const auto& order){return order.Id==id && order.Phase==EOVBayPhase::Queued;});
+    if(index==INDEX_NONE)return Reject(TEXT("대기 중인 주문만 취소할 수 있습니다."));
+    Orders.RemoveAt(index);
+    StartWaitingOrders();
+    OperationMessage=TEXT("대기 주문 취소 · 지불한 자원 없음");
+    return true;
+}
+
+void AOVBasePresentation::StartWaitingOrders()
+{
+    TSet<int32> blocked;
+    for(auto& order:Orders){
+        if(order.Phase!=EOVBayPhase::Queued)continue;
+        const int i=ModuleIndex(order.Facility);
+        float offset=0;
+        if(blocked.Contains(order.Facility))order.Wait=TEXT("앞 주문 착공 대기");
+        else if(i<0 || !IsModuleConnected(i) || Build.Modules()[i].Remaining>0)order.Wait=TEXT("조선소 완공·연결 대기");
+        else if(!YardHulls(i).Contains(order.Hull) || !Build.HasTechnology(Required(order.Hull)))order.Wait=TEXT("함체 연구와 조선소 체급을 확인하세요");
+        else if(UsedPoints(i)+HullWorkPoints(i,order.Hull)>MaxPoints(i))order.Wait=TEXT("작업칸 대기 · 완성함을 출격시키세요");
+        else if(!FitBerth(i,order.Hull,offset,Orders))order.Wait=TEXT("베이 공간 대기");
+        else if(!Build.Pay(Price(order.Hull)))order.Wait=TEXT("건조 자원 부족");
+        else{
+            order.LateralCm=offset;
+            order.Phase=EOVBayPhase::Building;
+            order.Wait.Reset();
+            continue;
+        }
+        blocked.Add(order.Facility);
+    }
 }
 FGuid AOVBasePresentation::VesselId(AOVShip* s) const { return IsValid(s)?s->BaseVesselId:FGuid(); }
 AOVShip* AOVBasePresentation::FindVessel(FGuid id) const {for(const auto& o:Orders)if(o.Id==id)return o.Ship.Get();return nullptr;}
@@ -155,7 +194,7 @@ void AOVBasePresentation::BayPath(int32 i,FVector& inside,FVector& outside,float
     inside=tf.TransformPositionNoScale(berth+lateral*offset);
     outside=tf.TransformPositionNoScale(entry+(entry-berth).GetSafeNormal()*Def(k).FlightCells*CellCm);
 }
-bool AOVBasePresentation::FitBerth(int32 i,FName hull,float& offset) const
+bool AOVBasePresentation::FitBerth(int32 i,FName hull,float& offset,TConstArrayView<FOVBayOrder> occupants) const
 {
     const auto& m=Build.Modules()[i];
     const auto half=OVCalibration::GetHullWorldHalfExtent(hull);
@@ -164,8 +203,8 @@ bool AOVBasePresentation::FitBerth(int32 i,FName hull,float& offset) const
         const float shift=(candidate%2?1:-1)*((candidate+1)/2)*spacing;
         FVector park,mouth;BayPath(i,park,mouth,shift);
         bool overlaps=false;
-        for(const auto& other:Orders){
-            if(other.Facility!=m.Id)continue;
+        for(const auto& other:occupants){
+            if(other.Facility!=m.Id || other.Phase==EOVBayPhase::Queued)continue;
             const double needed=half.Y+OVCalibration::GetHullWorldHalfExtent(other.Hull).Y+50;
             if(FMath::Abs(other.LateralCm-shift)<needed){overlaps=true;break;}
         }
@@ -178,24 +217,57 @@ bool AOVBasePresentation::FitBerth(int32 i,FName hull,float& offset) const
     return false;
 }
 
+bool AOVBasePresentation::IsDock(int32 i) const
+{
+    return i>=0 && i<ModuleCount() && Grade(Build.Modules()[i].Type)>0 && !Yard(Build.Modules()[i].Type);
+}
+
+FString AOVBasePresentation::PlanDockBerth(int32 i,AOVShip* ship,TConstArrayView<FOVBayOrder> occupants,FOVBayOrder& reservation) const
+{
+    if (!IsDock(i)) return TEXT("접안 모듈을 선택하세요");
+    if (!IsValid(ship) || !ship->Systems || !ship->bFriendly || !ship->Systems->CanMove() ||
+        ship->IsHidden() || ship->HangarHost.IsValid() || ship->bFTLCharging)
+        return TEXT("현재 접안할 수 없는 함선입니다");
+    const auto& m=Build.Modules()[i];
+    if (m.Remaining>0) return TEXT("도크가 건설 중입니다");
+    if (!IsModuleConnected(i)) return TEXT("도크의 코어 연결이 끊겼습니다");
+    const int size=Size(ship->HullDefinitionId);
+    if (size<1 || size>Grade(m.Type)) return TEXT("이 도크가 수용할 수 없는 체급입니다");
+    if (occupants.ContainsByPredicate([ship](const auto& o){return o.Ship.Get()==ship && o.Phase!=EOVBayPhase::Field;}))
+        return TEXT("이미 접안 또는 출항 작업 중입니다");
+    const int cost=Points(m.Type,size);
+    for (int slot=0;slot+cost<=Capacity(m.Type);slot+=cost)
+    {
+        if (occupants.ContainsByPredicate([&](const auto& o){
+            return o.Facility==m.Id && slot<o.Berth+Points(m.Type,Size(o.Hull)) && o.Berth<slot+cost;
+        })) continue;
+        float offset=0;
+        if (!FitBerth(i,ship->HullDefinitionId,offset,occupants)) break;
+        reservation.Ship=ship;
+        reservation.Hull=ship->HullDefinitionId;
+        reservation.Facility=m.Id;
+        reservation.Berth=slot;
+        reservation.LateralCm=offset;
+        reservation.Phase=EOVBayPhase::Returning;
+        return {};
+    }
+    return TEXT("함체가 들어갈 빈 베이가 없습니다");
+}
+
 bool AOVBasePresentation::DockVessel(int32 i,AOVShip* s)
 {
-    if(!IsValid(s)||!s->Systems||!s->Systems->CanMove()||s->IsHidden()||!s->bFriendly||s->HangarHost.IsValid()||s->bFTLCharging)return Reject(TEXT("접안 가능한 아군 함선 선택"));
-    if(i<0||i>=ModuleCount())return Reject(TEXT("도크 선택 필요"));
-    const auto& m=Build.Modules()[i]; const int size=Size(s->HullDefinitionId);
-    if(!Grade(m.Type)||Yard(m.Type)||size<1||size>Grade(m.Type)||!IsModuleConnected(i)||m.Remaining>0)return Reject(TEXT("도크 체급·연결·완공 상태 확인"));
+    FOVBayOrder reservation;
+    const FString reason=PlanDockBerth(i,s,Orders,reservation);
+    if (!reason.IsEmpty()) return Reject(reason);
     auto* o=Find(Orders,s->BaseVesselId);
-    if(o&&o->Phase!=EOVBayPhase::Field)return Reject(TEXT("이미 예약된 함선"));
-    const int cost=Points(m.Type,size),cap=Capacity(m.Type);
-    int slot=INDEX_NONE;
-    for(int start=0;start+cost<=cap;start+=cost){
-        if(!Orders.ContainsByPredicate([&](const auto& other){return other.Facility==m.Id&&start<other.Berth+Points(m.Type,Size(other.Hull))&&other.Berth<start+cost;})){slot=start;break;}
+    if (!o) {
+        o=&Orders.AddDefaulted_GetRef();
+        o->Id=s->BaseVesselId.IsValid()?s->BaseVesselId:FGuid::NewGuid();
+        o->Ship=s;
+        o->Hull=s->HullDefinitionId;
     }
-    float offset=0;
-    if(slot<0||!FitBerth(i,s->HullDefinitionId,offset))return Reject(TEXT("빈 접안 위치 부족"));
-    if(!o){o=&Orders.AddDefaulted_GetRef();o->Id=s->BaseVesselId.IsValid()?s->BaseVesselId:FGuid::NewGuid();o->Ship=s;o->Hull=s->HullDefinitionId;}
     s->BaseVesselId=o->Id;s->TrialStation=this;
-    o->Facility=m.Id;o->Berth=slot;o->LateralCm=offset;o->Phase=EOVBayPhase::Returning;
+    o->Facility=reservation.Facility;o->Berth=reservation.Berth;o->LateralCm=reservation.LateralCm;o->Phase=reservation.Phase;
     FVector in,out;BayPath(i,in,out,o->LateralCm);
     double clearance=out.Z;
     for(const auto& mesh:Meshes)if(mesh)clearance=FMath::Max(clearance,mesh->Bounds.GetBox().Max.Z);
@@ -404,8 +476,9 @@ void AOVBasePresentation::AdvanceOperations(float seconds)
         Build.UnlockTestTechnology(Technology(j.Tech));Science.RemoveAt(n);
     }
     auto* pc=Cast<AOVController>(GetWorld()->GetFirstPlayerController());if(!pc)return;
+    StartWaitingOrders();
     for(auto& o:Orders){
-        const int i=ModuleIndex(o.Facility);if(o.Phase==EOVBayPhase::Field)continue;
+        const int i=ModuleIndex(o.Facility);if(o.Phase==EOVBayPhase::Field || o.Phase==EOVBayPhase::Queued)continue;
         if(!IsModuleConnected(i)||(o.RefitYard && !IsModuleConnected(ModuleIndex(o.RefitYard)))){o.Wait=TEXT("코어 연결 대기");continue;}
         o.Wait.Reset();
         auto* s=o.Ship.Get();FVector in,out;BayPath(i,in,out,o.LateralCm);const auto dir=(out-in).GetSafeNormal();
@@ -417,6 +490,34 @@ void AOVBasePresentation::AdvanceOperations(float seconds)
             s->SetActorHiddenInGame(true);s->SetActorEnableCollision(false);o.Ship=s;o.Phase=EOVBayPhase::Ready;continue;
         }
         if(!s||s->Systems->bWrecked){o.Wait=TEXT("함선 손실");continue;}
+        if(o.Phase==EOVBayPhase::Ready || o.Phase==EOVBayPhase::Departing){
+            const FVector from=o.Phase==EOVBayPhase::Ready?in:s->GetActorLocation();
+            for(const AOVShip* other:pc->Ships){
+                if(!IsValid(other) || other==s || other->IsHidden())continue;
+                const FVector closest=FMath::ClosestPointOnSegment(other->GetActorLocation(),from,out);
+                const double radius=OVCalibration::GetHullWorldHalfExtent(other->HullDefinitionId).Size()+OVCalibration::GetHullWorldHalfExtent(o.Hull).Size();
+                if(FVector::DistSquared(other->GetActorLocation(),closest)<radius*radius){
+                    o.Wait=FString::Printf(TEXT("출구 차단 · %s 이동 필요"),*other->ShipName);
+                    break;
+                }
+            }
+            if(o.Wait.IsEmpty()){
+                const auto& yard=Build.Modules()[i];
+                for(const auto& module:Build.Modules()){
+                    if(module.Id==yard.Id)continue;
+                    const auto dims=Dimensions(module.Type);
+                    for(int x=0;x<dims.X && o.Wait.IsEmpty();++x)
+                        for(int y=0;y<dims.Y && o.Wait.IsEmpty();++y)
+                            for(int z=0;z<dims.Z;++z)
+                                if(InFlightLane(yard,module.Origin+Rotate({x,y,z},module.Turns))){
+                                    o.Wait=FString::Printf(TEXT("출구 차단 · %s 철거 필요"),Def(module.Type).Name);
+                                    break;
+                                }
+                    if(!o.Wait.IsEmpty())break;
+                }
+            }
+            if(!o.Wait.IsEmpty() || o.Phase==EOVBayPhase::Ready)continue;
+        }
         if(o.Phase==EOVBayPhase::Returning){
             if(o.ApproachLeg<2 && FVector::Dist(s->GetActorLocation(),s->Destination)<180){
                 ++o.ApproachLeg;
@@ -452,7 +553,14 @@ void AOVBasePresentation::AdvanceOperations(float seconds)
             const float rate=RepairRate(*s,Build.Modules()[i].Type);ServiceDamage(*s->Systems,seconds*rate);
             s->Systems->RefreshDerivedState();
             o.Time=ServiceDamage(*s->Systems).Work/rate;
-            if(o.Time<.0001f)o.Phase=EOVBayPhase::Berthed;
+            if (o.Time < KINDA_SMALL_NUMBER)
+            {
+                // Settle the last fractional hit point before presenting the final quote.
+                ServiceDamage(*s->Systems, TNumericLimits<double>::Max());
+                s->Systems->RefreshDerivedState();
+                o.Time = 0;
+                o.Phase = EOVBayPhase::Berthed;
+            }
         }else if(o.Phase==EOVBayPhase::Refitting){
             o.Time=FMath::Max(0.f,o.Time-seconds);if(o.Time>0)continue;
             const auto* layout=s->Systems->Layout.Get();

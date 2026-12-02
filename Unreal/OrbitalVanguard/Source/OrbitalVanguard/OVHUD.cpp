@@ -35,6 +35,32 @@ UOVBattleNotices* AOVHUD::GetBattleNoticeFeed() const
 {
  return GetWorld()?GetWorld()->GetSubsystem<UOVBattleNotices>():nullptr;
 }
+void AOVHUD::DrawPanelFrame(float X,float Y,float W,float H,FLinearColor Fill,FLinearColor AccentColor,bool bTopAccent,bool bCorners,bool bShadow)
+{
+ if(W<=0.f||H<=0.f)return;
+ if(bShadow) DrawRect(FLinearColor(0.f,0.f,0.01f,.42f),X+3.f,Y+4.f,W,H);
+ DrawRect(Fill,X,Y,W,H);
+ // Crisp 1px metallic tactical border
+ const FLinearColor Border(.15f,.31f,.44f,.88f);
+ DrawLine(X,Y,X+W,Y,Border,1.f);
+ DrawLine(X,Y+H,X+W,Y+H,Border,1.f);
+ DrawLine(X,Y,X,Y+H,Border,1.f);
+ DrawLine(X+W,Y,X+W,Y+H,Border,1.f);
+ if(bTopAccent)
+ {
+  DrawRect(AccentColor,X,Y,W,2.f);
+  DrawRect(FLinearColor(AccentColor.R,AccentColor.G,AccentColor.B,.12f),X+1.f,Y+2.f,W-2.f,1.f);
+ }
+ if(bCorners && W>=40.f && H>=36.f)
+ {
+  const float C=FMath::Min(8.f,FMath::Min(W,H)*.18f);
+  const FLinearColor Tick(AccentColor.R,AccentColor.G,AccentColor.B,.82f);
+  DrawLine(X,Y,X+C,Y,Tick,2.f); DrawLine(X,Y,X,Y+C,Tick,2.f);
+  DrawLine(X+W-C,Y,X+W,Y,Tick,2.f); DrawLine(X+W,Y,X+W,Y+C,Tick,2.f);
+  DrawLine(X,Y+H,X+C,Y+H,Tick,2.f); DrawLine(X,Y+H-C,X,Y+H,Tick,2.f);
+  DrawLine(X+W-C,Y+H,X+W,Y+H,Tick,2.f); DrawLine(X+W,Y+H-C,X+W,Y+H,Tick,2.f);
+ }
+}
 void AOVHUD::DrawText(const FString& Text, FLinearColor Color, float X, float Y, UFont* Font, float Scale)
 {
  if (!Canvas || Text.IsEmpty() || Scale <= 0.f) return;
@@ -102,10 +128,15 @@ FName AOVHUD::GetHitActionAtCanvasPoint(FVector2D Point) const
 }
 bool AOVHUD::IsOverPanel(float X,float Y) const
 {
+ if(HasDockPrompt()) return true;
  if(bBaseViewOpen) {
   const FVector2D P(X/UIScale,Y/UIScale);
+  const auto* Controller=Cast<AOVController>(PlayerOwner);
+  const bool ShowCommands=bBaseShipCommands && Controller && IsValid(Controller->Selected.Get()) && !Controller->Selected->IsHidden();
   return BaseDragWindow!=INDEX_NONE || BaseWindowAt(P)!=INDEX_NONE ||
-   P.Y<64 || (P.Y>ViewportPixels.Y/UIScale-46 && FMath::Abs(P.X-ViewportPixels.X/(2*UIScale))<212);
+   (ShowCommands && P.X>=8 && P.X<=FMath::Min(ViewportPixels.X/UIScale-8.,618.) &&
+    P.Y>=ViewportPixels.Y/UIScale-190 && P.Y<=ViewportPixels.Y/UIScale-52) ||
+   P.Y<64 || (P.Y>ViewportPixels.Y/UIScale-46 && FMath::Abs(P.X-ViewportPixels.X/(2*UIScale))<FMath::Min(352.,ViewportPixels.X/(2*UIScale)));
  }
  if(PickingShip())return false;
  if(bChoosingTransport||bChoosingTransfer)return true;
@@ -948,6 +979,7 @@ void AOVHUD::DrawHUD()
    }
   }
  }
+ if(HasDockPrompt()) DrawDockPrompt();
  Canvas->Canvas->PopTransform();
 }
 
@@ -1332,6 +1364,7 @@ void AOVHUD::ResetPlaySessionUI()
 {
  if (bBaseViewOpen) ToggleBaseView();
  if (IsValid(BasePresentation)) BasePresentation->Destroy();
+ CloseDockPrompt(); bBaseShipCommands=false;
  BasePresentation=nullptr; BaseInspect=INDEX_NONE; BasePick=0; BaseLayer=BaseTurns=0; BaseNotice.Reset();
  BaseWindowOrder.Reset(); BaseDragWindow=INDEX_NONE;
  for(auto& Window:BaseWindows) Window=FBaseWindow{};

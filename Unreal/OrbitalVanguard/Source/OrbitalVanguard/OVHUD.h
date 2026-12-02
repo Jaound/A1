@@ -26,6 +26,14 @@ public:
  FBox GetBaseBounds() const;
  void UpdateBaseView();
  bool BaseWindowPointer(FVector2D Pixel, bool bPress);
+ bool HasDockPrompt() const { return DockTargetId!=INDEX_NONE; }
+ bool HasBasePlacement() const { return BasePick!=0 || BaseRouteCell.IsSet() || BaseRemoval!=0; }
+ void CancelBasePlacement();
+ bool InspectBaseAt(FVector2D Pixel);
+ UFUNCTION(BlueprintCallable) bool OpenDockConfirmation(int32 Index, FVector2D Pixel);
+ bool RequestDockAt(FVector2D Pixel);
+ void CloseDockPrompt();
+ bool bBaseShipCommands=false;
  void CancelBaseWindowDrag() { BaseDragWindow=INDEX_NONE; }
  void AdvanceBaseConstruction(float GameSeconds);
 
@@ -248,7 +256,7 @@ private:
  bool HandleBaseAction(FName Action);
  UPROPERTY() TObjectPtr<AOVBasePresentation> BasePresentation;
  bool bBaseViewOpen = false;
- UPROPERTY() TObjectPtr<UTexture2D> BaseBayCards[2];
+ UPROPERTY() TObjectPtr<UTexture2D> BaseCatalogAtlas;
  int32 BasePick = 0, BaseLayer = 0, BaseTurns = 0;
  int32 BaseInspect = INDEX_NONE;
  struct FBaseWindow
@@ -258,7 +266,7 @@ private:
   bool bPinned = false;
   bool bMinimized = false;
  };
- FBaseWindow BaseWindows[4];
+ FBaseWindow BaseWindows[5];
  TArray<int32> BaseWindowOrder;
  int32 BaseDragWindow = INDEX_NONE;
  bool bResizeBaseWindow = false;
@@ -268,6 +276,16 @@ private:
  int32 BaseWindowAt(FVector2D Point) const;
  void OpenBaseWindow(int32 Index);
  void DrawBaseWindow(int32 Index, int32 Priority);
+ void DrawPanelFrame(float X,float Y,float W,float H,FLinearColor Fill,FLinearColor AccentColor,bool bTopAccent=true,bool bCorners=true,bool bShadow=true);
+ void DrawDockPrompt();
+ void DrawShipCommandGrid(float X,float Y,float Width);
+ void RefreshDockPlan();
+ int32 ModuleAtPixel(FVector2D Pixel) const;
+ int32 DockTargetId=INDEX_NONE, DockPage=0;
+ FVector2D DockAnchor=FVector2D::ZeroVector;
+ TArray<TWeakObjectPtr<AOVShip>> DockSelection, DockAccepted;
+ TArray<FString> DockRows;
+
  int32 BasePage = 0, BaseRemoval = 0;
  bool bBaseAutoConnect = false;
  TOptional<FIntVector> BaseRouteCell;

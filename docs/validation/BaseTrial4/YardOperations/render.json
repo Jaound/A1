@@ -1,0 +1,14 @@
+{
+  "lamps": {
+    "SM_OV_Base_DockStandard": 4,
+    "SM_OV_Base_YardSmall": 4
+  },
+  "multiple_yards_lamps": 16,
+  "editor_frame_ms": {
+    "32000_True": 9.63,
+    "32000_False": 9.99,
+    "160000_True": 10.07,
+    "160000_False": 9.61
+  },
+  "passed": true
+}

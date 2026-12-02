@@ -2,6 +2,8 @@
 
 #include "OVController.h"
 #include "OVShip.h"
+#include "OVCalibration.h"
+#include "Components/PointLightComponent.h"
 #include "Math/OrientedBox.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -147,17 +149,18 @@ OVBase::Error AOVBasePresentation::CheckPlan(const std::vector<OVBase::Module>& 
     for (const auto& mesh:Meshes) transforms.Add(mesh->GetComponentTransform());
     for (const auto& candidate:plan)
     {
-        const auto logical=pending.Check(candidate);
+        const bool force=result && bIgnorePlacement;
+        const auto logical=pending.Check(candidate,bUnlimitedConstruction,force);
         if (logical!=OVBase::Error::None) return logical;
         bool seam=false;
         const auto transform=PlacementTransform(candidate,pending,transforms,seam);
-        if (seam) return OVBase::Error::Seam;
-        if (const auto* ship=BlockingShip(candidate,&transform))
+        if (seam && !force) return OVBase::Error::Seam;
+        if (const auto* ship=BlockingShip(candidate,&transform); ship && !force)
         {
             if (blockingName) *blockingName=ship->ShipName;
             return OVBase::Error::Ship;
         }
-        if (!pending.Start(candidate)) return OVBase::Error::Outside;
+        if (!pending.Start(candidate,bUnlimitedConstruction,bInstantConstruction,force)) return OVBase::Error::Outside;
         transforms.Add(transform);
     }
     if (result) *result=std::move(pending);
@@ -239,6 +242,7 @@ bool AOVBasePresentation::ReservePlan(const std::vector<OVBase::Module>& plan)
 {
     OVBase::BuildState next;
     if (CheckPlan(plan,&next)!=OVBase::Error::None) return false;
+    bTestLayout |= bUnlimitedConstruction || bInstantConstruction || bIgnorePlacement;
     Build=std::move(next);
     RefreshMeshes();
     return true;
@@ -278,6 +282,7 @@ const AOVShip* AOVBasePresentation::ConstructionBlocker(int32 index) const
 void AOVBasePresentation::AdvanceConstruction(float seconds)
 {
     AdvanceOperations(seconds);
+    SyncYardVisuals();
     const auto& items=Build.Modules();
     if (std::none_of(items.begin(),items.end(),[](const auto& m){return m.Remaining>0;})) return;
     std::vector<bool> blocked(items.size());
@@ -348,6 +353,8 @@ void AOVBasePresentation::RefreshMeshes()
 {
     RouteTarget.Reset();
     Route.clear();
+    for(auto& fixture:BayFixtures)fixture->DestroyComponent();
+    BayFixtures.Reset();
     for (const auto& sleeve:PortSleeves) if (sleeve) sleeve->DestroyComponent();
     PortSleeves.Reset();
     for (const auto& Mesh : Meshes) Mesh->DestroyComponent();
@@ -436,6 +443,8 @@ void AOVBasePresentation::RefreshMeshes()
             placed.Add(i);
         }
     }
+    InstallBayLights();
+    SyncYardVisuals();
     UpdateConstructionVisuals();
 }
 
@@ -446,17 +455,133 @@ void AOVBasePresentation::UpdateConstructionVisuals()
     {
         auto* mesh=Meshes[i].Get();
         const auto& item=items[i];
+        const auto box=mesh->Bounds.GetBox();
+        const double progress=OVBase::Completed(item)?1.:1.-item.Remaining/OVBase::Duration(item.Type);
+        const double top=FMath::Lerp(box.Min.Z,box.Max.Z,.015+.985*progress);
+        for(const auto& child:mesh->GetAttachChildren())
+            if(child && child->ComponentHasTag(TEXT("BayFixture")))
+                child->SetVisibility(child->GetComponentLocation().Z<=top,true);
         if (OVBase::Completed(item))
         {
             mesh->SetCustomPrimitiveDataFloat(1,0.f);
             if (PortSleeves[i]) PortSleeves[i]->SetVisibility(true);
             continue;
         }
-        const double progress=1.-item.Remaining/OVBase::Duration(item.Type);
-        const auto box=mesh->Bounds.GetBox();
-        const double top=FMath::Lerp(box.Min.Z,box.Max.Z,.015+.985*progress);
         mesh->SetCustomPrimitiveDataFloat(0,top);
         if (PortSleeves[i]) PortSleeves[i]->SetVisibility(top>=PortSleeves[i]->Bounds.Origin.Z);
         mesh->SetCustomPrimitiveDataFloat(1,1.f);
     }
+}
+
+void AOVBasePresentation::InstallBayLights()
+{
+    // Centimetres in each imported bay mesh. The four sockets sit just inside
+    // the wall surface, measured by casting from the approach lane into LOD geometry.
+    static const FVector fixtures[][4]={
+        {FVector(-500,2286,2484), FVector(-500,-2234,2464), FVector(-2000,2325,2500), FVector(-2000,-2314,2496)}, // YardSmall
+        {FVector(-1393,0,2797), FVector(1385,0,2794), FVector(-2577,1500,3271), FVector(2537,1500,3255)}, // DockStandard
+        {FVector(6532,6759,3124), FVector(6532,1549,2760), FVector(3593,6736,3114), FVector(3593,1574,2750)}, // YardMedium
+        {FVector(10423,11255,4222), FVector(10423,1482,4087), FVector(5733,11252,4221), FVector(5733,1482,4087)}, // YardLarge
+        {FVector(14314,13647,4999), FVector(14314,3979,6269), FVector(7873,13647,4999), FVector(7873,3946,6282)}, // YardSuperheavy
+        {FVector(1216,3603,2414), FVector(9176,3603,2570), FVector(1242,5853,2403), FVector(9107,5853,2543)}, // DockMedium
+        {FVector(1987,4840,3305), FVector(13020,4840,3308), FVector(1822,8215,3371), FVector(13180,8215,3372)}, // DockLarge
+        {FVector(773,7265,7611), FVector(19735,7265,6774), FVector(1565,12350,7294), FVector(20150,12350,6940)}, // DockSuperheavy
+    };
+    static_assert(UE_ARRAY_COUNT(fixtures)==int(OVBase::Kind::DockSuperheavy)-int(OVBase::Kind::Yard)+1);
+    UStaticMesh* housing=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
+    auto* glow=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Presentation/Effects/M_EffectGlow.M_EffectGlow"));
+    for(int i=1;i<Meshes.Num();++i){
+        const auto kind=Build.Modules()[i].Type;
+        if(!OVBase::HasBay(kind) || kind==OVBase::Kind::Logistics)continue;
+        FVector berth,mouth;
+        BayPath(i,berth,mouth);
+        const FVector forward=(mouth-berth).GetSafeNormal();
+        auto* mesh=Meshes[i].Get();
+        const auto& transform=mesh->GetComponentTransform();
+        for(const auto& local:fixtures[int(kind)-int(OVBase::Kind::Yard)]){
+            const FVector mount=transform.TransformPosition(local);
+            const FVector lane=FMath::ClosestPointOnInfiniteLine(berth,mouth,mount);
+            const FVector inward=(lane-mount).GetSafeNormal();
+            auto* lamp=NewObject<UStaticMeshComponent>(this);
+            lamp->SetupAttachment(mesh);
+            lamp->ComponentTags.Add(TEXT("BayFixture"));
+            lamp->SetStaticMesh(housing);
+            lamp->SetMaterial(0,glow);
+            lamp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            lamp->SetGenerateOverlapEvents(false);
+            lamp->SetCastShadow(false);
+            lamp->RegisterComponent();
+            lamp->SetWorldLocationAndRotation(mount,forward.Rotation());
+            lamp->SetWorldScale3D(FVector(1.3,.3,.35));
+            auto* light=NewObject<UPointLightComponent>(this);
+            light->SetupAttachment(lamp);
+            light->SetIntensityUnits(ELightUnits::Candelas);
+            light->SetIntensity(1600.f);
+            light->SetAttenuationRadius(4500.f);
+            light->SetLightColor(FLinearColor(.79f,.90f,1.f));
+            light->SetCastShadows(false);
+            light->MaxDrawDistance=65000.f;
+            light->MaxDistanceFadeRange=12000.f;
+            light->RegisterComponent();
+            light->SetWorldLocation(mount+inward*100);
+            BayFixtures.Add(light);
+            BayFixtures.Add(lamp);
+        }
+    }
+}
+
+void AOVBasePresentation::SyncYardVisuals()
+{
+    TSet<FGuid> visible;
+    for(const auto& order:Orders){
+        const bool inBay=order.Phase==EOVBayPhase::Building || order.Phase==EOVBayPhase::Ready ||
+            (order.Phase==EOVBayPhase::Departing && order.Ship.IsValid() && order.Ship->IsHidden());
+        if(!inBay)continue;
+        const int index=ModuleIndex(order.Facility);
+        if(!Meshes.IsValidIndex(index))continue;
+        visible.Add(order.Id);
+        auto& slot=YardVisuals.FindOrAdd(order.Id);
+        if(!slot){
+            auto* hull=OVCalibration::LoadHullMesh(order.Hull);
+            if(!hull)continue;
+            slot=NewObject<UStaticMeshComponent>(this);
+            slot->SetupAttachment(GetRootComponent());
+            slot->SetStaticMesh(hull);
+            const FString name=TEXT("M_Build_")+order.Hull.ToString().ToLower();
+            auto* surface=LoadObject<UMaterialInterface>(nullptr,*(TEXT("/Game/Presentation/Base/Construction/")+name+TEXT(".")+name));
+            if(surface)for(int m=0;m<slot->GetNumMaterials();++m)slot->SetMaterial(m,surface);
+            slot->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            slot->SetGenerateOverlapEvents(false);
+            slot->RegisterComponent();
+        }
+        FVector berth,exit;
+        BayPath(index,berth,exit,order.LateralCm);
+        const FRotator rotation=(berth-exit).Rotation();
+        const auto bounds=slot->GetStaticMesh()->GetBounds();
+        const double scale=OVCalibration::GetHullWorldHalfExtent(order.Hull).X/FMath::Max(1.,bounds.BoxExtent.X);
+        slot->SetWorldTransform(FTransform(rotation,berth-rotation.RotateVector(bounds.Origin*scale),FVector(scale)));
+        const auto box=slot->Bounds.GetBox();
+        const float progress=order.Phase==EOVBayPhase::Building ? FMath::Clamp(1.f-order.Time/order.Total,0.f,1.f) : 1.f;
+        slot->SetCustomPrimitiveDataFloat(0,FMath::Lerp(box.Min.Z,box.Max.Z+1.,progress));
+    }
+    for(auto it=YardVisuals.CreateIterator();it;++it){
+        if(visible.Contains(it.Key()))continue;
+        if(it.Value())it.Value()->DestroyComponent();
+        it.RemoveCurrent();
+    }
+}
+
+int32 AOVBasePresentation::PickModule(FVector origin,FVector direction) const
+{
+    FHitResult hit;
+    int closest=INDEX_NONE;
+    double distance=TNumericLimits<double>::Max();
+    const FCollisionQueryParams query(SCENE_QUERY_STAT(PickBaseModule),true);
+    for(int i=0;i<Meshes.Num();++i){
+        if(Meshes[i]->LineTraceComponent(hit,origin,origin+direction*10000000.,query) && hit.Distance<distance){
+            closest=i;
+            distance=hit.Distance;
+        }
+    }
+    return closest;
 }

@@ -323,14 +323,14 @@ public:
         return Error::None;
     }
 
-    Error Check(const Module& candidate) const
+    Error Check(const Module& candidate, bool unlimited=false, bool ignorePlacement=false) const
     {
         if (!Known(candidate.Type) || candidate.Type == Kind::Core || candidate.Turns < 0 || candidate.Turns >= 4 || !InBounds(candidate.Origin))
             return Error::Outside;
         const auto& definition = Def(candidate.Type);
-        if (CoreTier() < definition.CoreTier) return Error::Tier;
-        if (!HasTechnology(definition.Required)) return Error::Research;
-        if (const auto space = CheckSpace(candidate); space != Error::None) return space;
+        if (!unlimited && CoreTier() < definition.CoreTier) return Error::Tier;
+        if (!unlimited && !HasTechnology(definition.Required)) return Error::Research;
+        if (const auto space = CheckSpace(candidate); space != Error::None && (!ignorePlacement || space==Error::Outside)) return space;
         int links = 0, facilities = 0;
         bool attached = false;
         for (const auto& item : Items)
@@ -339,25 +339,32 @@ public:
             if (IsLink(item.Type)) ++links;
             else if (item.Type != Kind::Core) ++facilities;
         }
-        if (!attached)
+        if (!attached && !ignorePlacement)
         {
             for (const auto& item : Items)
                 for (const auto& port : Ports(item))
                     if (Contains(candidate,port.At+port.Direction)) return Error::Direction;
             return Error::NoConnection;
         }
+        if (unlimited) return Error::None;
         const auto limits = Limits();
         if (IsLink(candidate.Type) ? links >= limits.Links : facilities >= limits.Facilities) return Error::Limit;
         if (!IsLink(candidate.Type) && ActiveFacilities() >= limits.Concurrent) return Error::Busy;
         return CheckPrice(definition.Price);
     }
 
-    bool Start(Module candidate)
+    bool Start(Module candidate, bool unlimited=false, bool instant=false, bool ignorePlacement=false)
     {
-        if (Check(candidate) != Error::None) return false;
+        if (Check(candidate,unlimited,ignorePlacement) != Error::None) return false;
         candidate = {candidate.Type, candidate.Origin, candidate.Turns, Duration(candidate.Type), NextId++};
-        candidate.Reserved = ChargeResources ? Def(candidate.Type).Price : Resources{};
+        candidate.Reserved = ChargeResources && !unlimited ? Def(candidate.Type).Price : Resources{};
         Stock = Stock - candidate.Reserved;
+        if (instant)
+        {
+            candidate.Remaining=0;
+            candidate.Paid=candidate.Reserved;
+            candidate.Reserved={};
+        }
         Items.push_back(candidate);
         InvalidateNetwork();
         return true;
@@ -499,9 +506,9 @@ public:
         }
     }
 
-    bool Restore(std::vector<Module> modules, Resources stock, unsigned research, bool charge, int nextId)
+    bool Restore(std::vector<Module> modules, Resources stock, unsigned research, bool charge, int nextId, bool testLayout=false)
     {
-        if (modules.empty() || modules.size() > 177 || !stock.Covers({}) || !Resources{2000000,2000000,2000000}.Covers(stock) ||
+        if (modules.empty() || (!testLayout && modules.size() > 177) || !stock.Covers({}) || !Resources{2000000,2000000,2000000}.Covers(stock) ||
             (research & ~((1u << static_cast<int>(Technology::Count))-2u)) || nextId < 2)
             return false;
         if (modules[0].Type != Kind::Core || !(modules[0].Origin == Cell{-2,-2,-2}) ||
@@ -534,15 +541,15 @@ public:
         int links = 0, facilities = 0;
         for (std::size_t i=1; i<restored.Items.size(); ++i)
         {
-            if (restored.CheckSpace(restored.Items[i],static_cast<int>(i)) != Error::None) return false;
+            if (!testLayout && restored.CheckSpace(restored.Items[i],static_cast<int>(i)) != Error::None) return false;
             if (IsLink(restored.Items[i].Type)) ++links;
             else ++facilities;
         }
         const auto limits = restored.Limits();
-        if (links > limits.Links || facilities > limits.Facilities || restored.ActiveFacilities() > limits.Concurrent) return false;
+        if (!testLayout && (links > limits.Links || facilities > limits.Facilities || restored.ActiveFacilities() > limits.Concurrent)) return false;
         for (const auto& item:restored.Items)
-            if (Def(item.Type).CoreTier>restored.CoreTier() || !restored.HasTechnology(Def(item.Type).Required) ||
-                (item.Type==Kind::Storage && Warehouses[item.Level-1].CoreTier>restored.CoreTier())) return false;
+            if (!testLayout && (Def(item.Type).CoreTier>restored.CoreTier() || !restored.HasTechnology(Def(item.Type).Required) ||
+                (item.Type==Kind::Storage && Warehouses[item.Level-1].CoreTier>restored.CoreTier()))) return false;
         *this = std::move(restored);
         return true;
     }

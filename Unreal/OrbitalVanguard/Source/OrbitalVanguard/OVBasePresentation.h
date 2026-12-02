@@ -9,7 +9,7 @@ class AOVShip;
 class UStaticMeshComponent;
 class UStaticMesh;
 
-enum class EOVBayPhase : uint8 { Building, Ready, Departing, Field, Returning, Entering, Berthed, Repairing, Refitting };
+enum class EOVBayPhase : uint8 { Building, Ready, Departing, Field, Returning, Entering, Berthed, Repairing, Refitting, Queued };
 struct FOVBayOrder
 {
     FGuid Id;
@@ -32,6 +32,8 @@ public:
     AOVBasePresentation();
     void InitializeModules();
     UFUNCTION(BlueprintCallable) bool OrderHull(int32 Index, FName Hull);
+    UFUNCTION(BlueprintCallable) bool CancelQueuedHull(FGuid Id);
+    int32 HullWorkPoints(int32 Index, FName Hull) const;
     UFUNCTION(BlueprintCallable) bool DockVessel(int32 Index, AOVShip* Ship);
     UFUNCTION(BlueprintCallable) bool LaunchVessel(FGuid Id);
     UFUNCTION(BlueprintCallable) bool ServiceVessel(FGuid Id, bool Refit);
@@ -49,6 +51,7 @@ public:
     FVector ClipTravel(AOVShip& Ship,FVector From,FVector To,const FQuat& Rotation) const;
     void AdvanceOperations(float Seconds);
     int32 ModuleIndex(int32 StableId) const;
+    int32 PickModule(FVector Origin,FVector Direction) const;
     int32 UsedPoints(int32 Index) const;
     int32 MaxPoints(int32 Index) const;
     TArray<FName> YardHulls(int32 Index) const;
@@ -63,7 +66,13 @@ public:
     bool Reject(const FString& Why) { OperationMessage=Why; return false; }
     bool InService(int32 Index) const;
     void BayPath(int32 Index,FVector& Inside,FVector& Outside, float LateralCm=0) const;
-    bool FitBerth(int32 Index,FName Hull,float& Offset) const;
+    bool FitBerth(int32 Index,FName Hull,float& Offset, TConstArrayView<FOVBayOrder> Occupants) const;
+    FString PlanDockBerth(int32 Index, AOVShip* Ship, TConstArrayView<FOVBayOrder> Occupants, FOVBayOrder& Reservation) const;
+    bool IsDock(int32 Index) const;
+    UPROPERTY(BlueprintReadWrite) bool bUnlimitedConstruction=false;
+    UPROPERTY(BlueprintReadWrite) bool bInstantConstruction=false;
+    UPROPERTY(BlueprintReadWrite) bool bIgnorePlacement=false;
+    bool bTestLayout=false;
     void RefreshMeshes();
     void AdvanceConstruction(float GameSeconds);
     const AOVShip* ConstructionBlocker(int32 Index) const;
@@ -94,6 +103,11 @@ public:
     OVBase::BuildState Build{false}; // 건설 시험장 전용. 일반 BuildState는 비용을 청구한다.
 
 private:
+    void StartWaitingOrders();
+    void SyncYardVisuals();
+    void InstallBayLights();
+    UPROPERTY() TMap<FGuid,TObjectPtr<UStaticMeshComponent>> YardVisuals;
+    UPROPERTY() TArray<TObjectPtr<USceneComponent>> BayFixtures;
     FTransform PlacementTransform(const OVBase::Module& Item, const OVBase::BuildState& State,
         const TArray<FTransform>& Transforms, bool& bSeam) const;
     void UpdateConstructionVisuals();
