@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "OVMoveInput.h"
 
 struct FOVPlayGame3Profile
 {
@@ -58,6 +59,7 @@ struct FOVRightMoveGesture
     FVector2D Start = FVector2D::ZeroVector;
     FVector Anchor = FVector::ZeroVector;
     double MaxTravelSquared = 0;
+    FOVAltitudeDrag Height;
 
     void Begin(FVector2D Position, FVector Point, bool ValidPoint)
     {
@@ -66,18 +68,14 @@ struct FOVRightMoveGesture
         bValidPoint = ValidPoint;
         Start = Position;
         Anchor = Point;
+        Height.Begin(Point.Z);
     }
 
-    FVector Sample(FVector2D Position, double AltitudeScale=1, double MinZ=-1500, double MaxZ=4000)
+    FVector Sample(FVector2D Position, double UnitsPerPixel, double MinZ, double MaxZ, bool bFine = false)
     {
         MaxTravelSquared = FMath::Max(MaxTravelSquared, (Position - Start).SizeSquared());
         FVector Destination = Anchor;
-        if (MaxTravelSquared >= FMath::Square(8.0))
-        {
-            const double Offset = (Start.Y - Position.Y) * 0.55 * FOVPlayGame3Profile::UnitsPerReferenceUnit * AltitudeScale;
-            const double Limit = 180 * FOVPlayGame3Profile::UnitsPerReferenceUnit * AltitudeScale;
-            Destination.Z = FMath::Clamp(Anchor.Z + FMath::Clamp(Offset, -Limit, Limit), MinZ, MaxZ);
-        }
+        Destination.Z = Height.Sample(Start.Y - Position.Y, UnitsPerPixel, bFine, MinZ, MaxZ);
         return Destination;
     }
 

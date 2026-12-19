@@ -1,0 +1,382 @@
+{
+  "kind": "PIE projected pixels, controller press and release",
+  "checks": [
+    {
+      "name": "Chapter 1 from title",
+      "passed": true
+    },
+    {
+      "name": "Pan",
+      "passed": true
+    },
+    {
+      "name": "Orbit",
+      "passed": true
+    },
+    {
+      "name": "Zoom",
+      "passed": true
+    },
+    {
+      "name": "Select",
+      "passed": true
+    },
+    {
+      "name": "Multi-select",
+      "passed": true
+    },
+    {
+      "name": "Plane marker",
+      "passed": true
+    },
+    {
+      "name": "Plane marker paused",
+      "passed": true
+    },
+    {
+      "name": "Plane marker arrival",
+      "passed": true,
+      "start_m": [
+        [
+          0.0,
+          0.0,
+          20.0
+        ]
+      ],
+      "ordered_m": [
+        [
+          70.0,
+          45.0,
+          20.0
+        ]
+      ],
+      "actual_m": [
+        [
+          70.0,
+          45.0,
+          20.0
+        ]
+      ]
+    },
+    {
+      "name": "Plane objective",
+      "passed": true
+    },
+    {
+      "name": "Foot marker on ship plane",
+      "passed": true
+    },
+    {
+      "name": "Raised marker snaps XY and keeps manual Z",
+      "passed": true,
+      "goal_m": [
+        140.0,
+        90.0,
+        60.0
+      ],
+      "actual_order_m": [
+        140.0,
+        90.0,
+        61.614
+      ]
+    },
+    {
+      "name": "No completion at command time",
+      "passed": true
+    },
+    {
+      "name": "Raised marker paused",
+      "passed": true
+    },
+    {
+      "name": "Raised marker arrival",
+      "passed": true,
+      "start_m": [
+        [
+          70.0,
+          45.0,
+          20.0
+        ]
+      ],
+      "ordered_m": [
+        [
+          140.0,
+          90.0,
+          61.614
+        ]
+      ],
+      "actual_m": [
+        [
+          140.0,
+          90.0,
+          61.614
+        ]
+      ]
+    },
+    {
+      "name": "Height objective",
+      "passed": true
+    },
+    {
+      "name": "Off-field release cancels",
+      "passed": true
+    },
+    {
+      "name": "Fine ascent",
+      "passed": true
+    },
+    {
+      "name": "In-place climb with lateral mouse drift",
+      "passed": true,
+      "fine_m": 8.492569002123146,
+      "normal_m": 33.97027600849256
+    },
+    {
+      "name": "In-place climb paused",
+      "passed": true
+    },
+    {
+      "name": "In-place climb arrival",
+      "passed": true,
+      "start_m": [
+        [
+          140.0,
+          90.0,
+          61.614
+        ]
+      ],
+      "ordered_m": [
+        [
+          140.0,
+          90.0,
+          95.584
+        ]
+      ],
+      "actual_m": [
+        [
+          140.0,
+          90.0,
+          95.584
+        ]
+      ]
+    },
+    {
+      "name": "Duplicate release ignored",
+      "passed": true
+    },
+    {
+      "name": "In-place descent",
+      "passed": true
+    },
+    {
+      "name": "In-place descent paused",
+      "passed": true
+    },
+    {
+      "name": "In-place descent arrival",
+      "passed": true,
+      "start_m": [
+        [
+          140.0,
+          90.0,
+          95.584
+        ]
+      ],
+      "ordered_m": [
+        [
+          140.0,
+          90.0,
+          75.202
+        ]
+      ],
+      "actual_m": [
+        [
+          140.0,
+          90.0,
+          75.202
+        ]
+      ]
+    },
+    {
+      "name": "Group lift preserves XYZ offsets",
+      "passed": true
+    },
+    {
+      "name": "Group lift paused",
+      "passed": true
+    },
+    {
+      "name": "Group lift arrival",
+      "passed": true,
+      "start_m": [
+        [
+          140.0,
+          90.0,
+          75.202
+        ],
+        [
+          -90.0,
+          95.0,
+          20.0
+        ]
+      ],
+      "ordered_m": [
+        [
+          140.0,
+          90.0,
+          98.981
+        ],
+        [
+          -90.0,
+          95.0,
+          43.779
+        ]
+      ],
+      "actual_m": [
+        [
+          140.0,
+          90.0,
+          98.981
+        ],
+        [
+          -90.0,
+          95.0,
+          43.779
+        ]
+      ]
+    },
+    {
+      "name": "Group horizontal and descending command",
+      "passed": true
+    },
+    {
+      "name": "Group horizontal and descending paused",
+      "passed": true
+    },
+    {
+      "name": "Group horizontal and descending arrival",
+      "passed": true,
+      "start_m": [
+        [
+          140.0,
+          90.0,
+          98.981
+        ],
+        [
+          -90.0,
+          95.0,
+          43.779
+        ]
+      ],
+      "ordered_m": [
+        [
+          225.0,
+          22.586,
+          77.749
+        ],
+        [
+          -5.0,
+          27.586,
+          22.548
+        ]
+      ],
+      "actual_m": [
+        [
+          225.0,
+          22.586,
+          77.749
+        ],
+        [
+          -5.0,
+          27.586,
+          22.548
+        ]
+      ]
+    },
+    {
+      "name": "Final group spacing",
+      "passed": true
+    },
+    {
+      "name": "Precision drag locks first XY",
+      "passed": true
+    },
+    {
+      "name": "Precision re-entry does not jump",
+      "passed": true
+    },
+    {
+      "name": "Precision group confirm",
+      "passed": true
+    },
+    {
+      "name": "Precision group paused",
+      "passed": true
+    },
+    {
+      "name": "Precision group arrival",
+      "passed": true,
+      "start_m": [
+        [
+          225.0,
+          22.586,
+          77.749
+        ],
+        [
+          -5.0,
+          27.586,
+          22.548
+        ]
+      ],
+      "ordered_m": [
+        [
+          240.0,
+          33.586,
+          96.433
+        ],
+        [
+          10.0,
+          38.586,
+          41.231
+        ]
+      ],
+      "actual_m": [
+        [
+          240.0,
+          33.586,
+          96.433
+        ],
+        [
+          10.0,
+          38.586,
+          41.231
+        ]
+      ]
+    },
+    {
+      "name": "Invalid precision ray cannot commit stale preview",
+      "passed": true
+    },
+    {
+      "name": "Wing outside boundary cancels group",
+      "passed": true
+    },
+    {
+      "name": "Off-map point does not become a boundary order",
+      "passed": true
+    },
+    {
+      "name": "Horizontal invalid ray rejected",
+      "passed": true
+    },
+    {
+      "name": "Return to title",
+      "passed": true
+    }
+  ],
+  "viewport": [
+    1545,
+    942
+  ],
+  "passed": true
+}

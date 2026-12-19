@@ -1,23 +1,24 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "OVMoveInput.h"
 
 /** Cursor projection is independent of simulation time. UI/focus transitions re-anchor. */
 struct FOVOrderInput
 {
  bool bAltitude=false, bBlocked=true, bReanchor=false, bShowAltitude=false;
  float AnchorY=0;
- double AnchorZ=0;
+ FOVAltitudeDrag Height;
  FVector XYOffset=FVector::ZeroVector;
  void Reset() { *this=FOVOrderInput(); bBlocked=false; }
  void Sample(FVector& Preview,const FVector& RawXY,float MouseY,bool Altitude,bool Blocked,float UnitsPerPixel=10.f,
-             double XYLimit=6000, double MinZ=-1500, double MaxZ=4000)
+             double XYLimit=6000, double MinZ=-1500, double MaxZ=4000, bool bFine=false)
  {
   if(Blocked) { bBlocked=true; return; }
-  if(bBlocked) { bReanchor=true; bBlocked=false; AnchorY=MouseY; AnchorZ=Preview.Z; }
+  if(bBlocked) { bReanchor=true; bBlocked=false; }
   if(Altitude) {
-   if(!bAltitude || bReanchor) { AnchorY=MouseY; AnchorZ=Preview.Z; bReanchor=false; }
-   const float Pixels=AnchorY-MouseY;
-   if(FMath::Abs(Pixels)>=8 || bShowAltitude) { bShowAltitude=true; Preview.Z=FMath::Clamp(AnchorZ+Pixels*UnitsPerPixel,MinZ,MaxZ); }
+   if(!bAltitude || bReanchor) { AnchorY=MouseY; Height.Begin(Preview.Z); bReanchor=false; }
+   Preview.Z=Height.Sample(AnchorY-MouseY,UnitsPerPixel,bFine,MinZ,MaxZ);
+   bShowAltitude |= Height.bEngaged;
   } else {
    if(bAltitude || bReanchor) { XYOffset=Preview-RawXY; XYOffset.Z=0; bReanchor=false; }
    Preview.X=FMath::Clamp(RawXY.X+XYOffset.X,-XYLimit,XYLimit);

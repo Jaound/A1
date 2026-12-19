@@ -95,16 +95,6 @@ void AOVHUD::DrawPractice()
  }
  DrawText(FitLabel(OVTypography::Font(EOVTextRole::Heading),play->PracticeObjective(),width-68.f),FLinearColor::White,x+10,y+26,OVTypography::Font(EOVTextRole::Heading));
  Button("PracticeHints",play->bPracticeHints?TEXT("접기"):TEXT("힌트"),x+width-52,y+4,46);
- if(play->HasPracticeMarker()){
-    FVector2D p;
-    if(pc->ProjectWorldLocationToScreen(play->PracticeGoal,p,true)){
-       p/=UIScale;
-       const FString MarkerText=FString::Printf(TEXT("◇ 이동 목표 · 고도 %.0fm"),play->PracticeGoal.Z/100);
-       float mw=0,mh=0;GetTextSize(MarkerText,mw,mh,body);
-       DrawPanelFrame(p.X-mw*.5f-8.f,p.Y-14.f,mw+16.f,22.f,FLinearColor(.010f,.026f,.046f,.94f),accent,false,false,false);
-       DrawText(MarkerText,accent,p.X-mw*.5f,p.Y-11.f,body);
-    }
- }
  if(!play->bPracticeHints)return;
  if(!play->bPracticeReady && !done && focus.X>=0 && focus.Y>=0){
     for(int side:{-1,1})for(int vertical:{-1,1}){

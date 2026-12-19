@@ -56,7 +56,10 @@ def run(pc, ships, world):
     pc.sample_order_cursor(unreal.Vector(100, 200, 3000), unreal.Vector(0, 0, -1), 300, False, False)
     pc.sample_order_cursor(unreal.Vector(100, 200, 3000), unreal.Vector(0, 0, -1), 300, True, False)
     pc.sample_order_cursor(unreal.Vector(999, 999, 3000), unreal.Vector(0, 0, -1), 280, True, False)
-    check('Anchored altitude drag locks XY', near(p(pc, 'preview'), unreal.Vector(100, 200, z+200)))
+    def altitude_rate():
+        height = pc.get_viewport_size()[1] or 1080
+        return min(15000, max(700, p(pc, 'camera_distance'))) / max(height, 360)
+    check('Anchored altitude drag locks XY', near(p(pc, 'preview'), unreal.Vector(100, 200, z+12*altitude_rate())))
     before = p(pc, 'preview'); pc.sample_order_cursor(unreal.Vector(999, 999, 3000), unreal.Vector(0, 0, -1), 50, True, True)
     check('UI blocked drag preserves preview', near(before, p(pc, 'preview')))
     pc.action('Cancel'); pc.action('Move'); pc.set_editor_property('preview', unreal.Vector(-200, 1600, 1400)); pc.action('Confirm')
@@ -192,7 +195,7 @@ def controls(pc, ships):
     anchor = unreal.Vector(preview.x,preview.y,preview.z)
     check('RMB press does not issue orders', not p(a,'has_destination') and near(anchor,unreal.Vector(900,900,a.get_actor_location().z),15), (anchor, cursor, p(a,'has_destination')))
     pc.handle_right_move(False, up, True, True, False)
-    check('RMB release issues fixed XY and dragged Z', p(a,'has_destination') and near(p(a,'destination'),unreal.Vector(anchor.x,anchor.y,anchor.z+154),1), (anchor,p(a,'destination')))
+    check('RMB release issues fixed XY and dragged Z', p(a,'has_destination') and near(p(a,'destination'),unreal.Vector(anchor.x,anchor.y,anchor.z+12*altitude_rate()*.25),1), (anchor,p(a,'destination')))
     a.stop_movement()
     pc.handle_right_move(False, up, True, True, False)
     check('Repeated RMB release cannot issue a second order', not p(a,'has_destination'))

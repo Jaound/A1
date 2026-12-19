@@ -11,14 +11,15 @@ bool FOVOrderInputTest::RunTest(const FString&)
  Input.Sample(P,FVector(900,800,300),495,true,false);
  TestEqual(TEXT("Under 8px no altitude"),P.Z,300.0);
  Input.Sample(P,FVector(900,800,300),480,true,false);
- TestEqual(TEXT("20px altitude"),P,FVector(100,200,500));
+ const double HeightAfterDrag = 300. + (20. - 8.) * 10.;
+ TestEqual(TEXT("20px altitude"),P,FVector(100,200,HeightAfterDrag));
  Input.Sample(P,FVector(900,800,300),480,false,false);
- TestEqual(TEXT("Release no XY jump"),P,FVector(100,200,500));
+ TestEqual(TEXT("Release no XY jump"),P,FVector(100,200,HeightAfterDrag));
  Input.Sample(P,FVector(920,820,300),480,false,false);
- TestEqual(TEXT("Continued XY offset"),P,FVector(120,220,500));
+ TestEqual(TEXT("Continued XY offset"),P,FVector(120,220,HeightAfterDrag));
  Input.Sample(P,FVector(0,0,0),0,true,true);
  Input.Sample(P,FVector(4000,4000,0),300,true,false);
- TestEqual(TEXT("HUD/focus reentry no jump"),P,FVector(120,220,500));
+ TestEqual(TEXT("HUD/focus reentry no jump"),P,FVector(120,220,HeightAfterDrag));
  return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVProjectionTest,"OrbitalVanguard.Input.ProjectionGuards",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)

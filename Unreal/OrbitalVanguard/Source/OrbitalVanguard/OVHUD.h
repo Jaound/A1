@@ -313,6 +313,7 @@ private:
  void OpenMissionCards(FName Selected, bool bBrowse=false);
  TOptional<bool> PauseBeforeCards;
  void DrawWorldIndicators();
+ void DrawMoveInstruments();
  void DrawPhase2C();
  static float FleetPanelWidth(float ScreenWidth) { return FMath::Clamp(ScreenWidth-640.f,210.f,450.f); }
  void DrawExternal(float X,float Y,float W);

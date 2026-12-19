@@ -170,21 +170,6 @@ void AOVHUD::DrawCampaignOrders()
         AddHitBox(FVector2D::ZeroVector,ViewportPixels,TEXT("SolarDebrief"),true,240);
         return;
     }
-    if(C.Chapter==1 && C.Objective==1)
-    {
-        FVector2D P;
-        if(PC->ProjectWorldLocationToScreen(C.Combat.Alpha,P,true))
-        {
-            P/=UIScale;
-            const float R=14+3*FMath::Sin(Now*3);
-            for(int i=0;i<4;++i)
-            {
-                const float Angle=i*PI*.5f;
-                DrawLine(P.X+R*FMath::Cos(Angle),P.Y+R*FMath::Sin(Angle),P.X-R*FMath::Sin(Angle),P.Y+R*FMath::Cos(Angle),Brass,1.5f);
-            }
-            DrawText(TEXT("알파 고지"),Brass,P.X+23,P.Y-9,OVTypography::Font(EOVTextRole::Heading));
-        }
-    }
     const bool Late=C.Chapter==9 && C.Mode!=TEXT("ScenarioAegisBreach");
     const float Bottom=Compact?39.f:Late?241.f:204.f;
     DrawRect(FLinearColor(.004f,.012f,.023f,.955f),X,Y,Width,Bottom);

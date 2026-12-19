@@ -3,6 +3,7 @@
 #include "GameFramework/PlayerController.h"
 #include "OVOrderInput.h"
 #include "OVControlProfile.h"
+#include "OVMoveGhosts.h"
 #include "OVController.generated.h"
 class AOVShip;
 class ACameraActor;
@@ -200,6 +201,14 @@ public:
  bool SurveyEnemy(AOVShip* Target);
  UFUNCTION(BlueprintCallable, Category="Control Range") void UpdateCamera();
  void UpdatePreview();
+ bool CanIssueMove(const AOVShip* Ship) const;
+ bool HasMovePreview() const;
+ bool IsMoveValid() const;
+ bool IsMoveFine() const { return bFineMove; }
+ FString MoveHint() const;
+ FVector MoveDestinationFor(const AOVShip* Ship) const;
+ FVector2D MoveCursorPixel() const { return MovePointer; }
+ bool MoveObjective(FVector& Goal) const;
  UFUNCTION(BlueprintCallable, Category="Control Range")
  void StepSimulation(float DeltaTime);
  UFUNCTION(BlueprintCallable) bool RequestSmallShipDock(int32 BayId,AOVShip* Guest);
@@ -271,6 +280,20 @@ private:
  void ResetCameraProfile();
  void CancelRightMove();
  void UpdateOrbit(FVector2D Cursor);
- void UpdateRightMove(FVector2D Cursor);
+ enum class EMoveAnchor : uint8 { Plane, Vertical, Marker, Waypoint, InvalidRay, Outside };
+ EMoveAnchor MoveAnchor=EMoveAnchor::Plane;
+ FOVMoveGhosts MoveGhosts;
+ FVector2D MovePointer=FVector2D::ZeroVector;
+ bool bFineMove=false;
+ bool bPointerBlocked=false;
+ bool bVRightHeld=false;
+ bool bTargetClick=false;
+ void UpdateRightMove(FVector2D Cursor, bool bShift);
+ bool SnapMovePoint(FVector2D Cursor,FVector& Point);
+ bool ProjectMovePoint(FVector Origin,FVector Direction,FVector& Point);
+ void MoveAltitudeLimits(double& Low,double& High) const;
+ double MoveRate() const;
+ void TrackMoveCursor(FVector Origin,FVector Direction,float MouseY,bool Altitude,bool Blocked,bool bScreen);
+ void ResetMoveAim();
  UFUNCTION(BlueprintCallable, Category="Control Range") void HandleRightMove(bool Pressed, FVector2D Cursor, bool InWorld, bool Shift, bool Ctrl);
 };

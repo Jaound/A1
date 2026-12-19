@@ -990,7 +990,7 @@ void AOVHUD::DrawHUD()
   Canvas->Canvas->PopTransform();
   return;
  }
- if(IsBaseViewOpen()) { DrawBaseView(); Canvas->Canvas->PopTransform(); return; }
+ if(IsBaseViewOpen()) { DrawBaseView(); DrawMoveInstruments(); Canvas->Canvas->PopTransform(); return; }
  if(PickingShip()){
   DrawPanelFrame(14,14,380,40,OpaquePanel,Accent,true,true,true);
   DrawText(PC->InputMode==EOVInputMode::BoardingTarget?TEXT("강습할 적함 선택 · Esc 취소"):TEXT("수납할 아군 소형함 선택 · Esc 취소"),FLinearColor::White,26,24,OVTypography::Font(EOVTextRole::Heading));
@@ -1020,6 +1020,7 @@ void AOVHUD::DrawHUD()
  DrawPinned();
  if(!PC->bDeveloperMode) { DrawDetails(); DrawInterior(); if(!bStarMapOpen)DrawShipOperations(); DrawStarMap(); }
  if(!bStarMapOpen && !bSceneMenuOpen && !bChoosingTransport && !bChoosingTransfer) DrawPractice();
+ DrawMoveInstruments();
  float MouseX=0,MouseY=0;
  if(DraggedPin==INDEX_NONE && PC->GetMousePosition(MouseX,MouseY) && !IsOverAddedUI(MouseX,MouseY)) {
   const FVector2D Mouse(MouseX/UIScale,MouseY/UIScale);

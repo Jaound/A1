@@ -889,7 +889,7 @@ void AOVHUD::DrawWorldIndicators()
   const FName Marker(*FString::Printf(TEXT("WorldPick_%d"),I));
   AddHitBox((P-FVector2D(Radius+6,Radius+6))*UIScale,FVector2D(2*Radius+12,2*Radius+12)*UIScale,Marker,true,5);
   ActionCenters.Add(Marker,P);
-  if(Selected&&Ship->bHasDestination && PC->FormationPreview.IsEmpty()) { FVector2D D;if(Project(Ship->Destination,D))DrawText(FString::Printf(TEXT("이동 목적지  고도 %s"),*OVTypography::Metres(Ship->Destination.Z/100)),FLinearColor(.35f,1.f,.62f),D.X,D.Y,OVTypography::Font(EOVTextRole::Numeric)); }
+  if(Selected&&Ship->bHasDestination && PC->FormationPreview.IsEmpty() && !PC->HasMovePreview()) { FVector2D D;if(Project(Ship->Destination,D))DrawText(FString::Printf(TEXT("이동 목적지  고도 %s"),*OVTypography::Metres(Ship->Destination.Z/100)),FLinearColor(.35f,1.f,.62f),D.X,D.Y,OVTypography::Font(EOVTextRole::Numeric)); }
  }
  for(const auto& Slot:PC->FormationPreview){
   FVector2D P;
@@ -901,7 +901,6 @@ void AOVHUD::DrawWorldIndicators()
    DrawText(Ship->ShipName,PlayInk,P.X+14,P.Y+4,OVTypography::Font(EOVTextRole::Body));
   }
  }
- if(PC->bPlacing) { FVector2D P;if(Project(PC->Preview,P))DrawText(FString::Printf(TEXT("고도 %s · 해제/Enter 확정"),*OVTypography::Metres(PC->Preview.Z/100)),FLinearColor::Yellow,P.X+14,P.Y-20,OVTypography::Font(EOVTextRole::Numeric)); }
  TSet<FName> ShownImpacts;
  if(PC->Combat) for(int32 I=PC->Combat->RecentEvents.Num()-1;I>=0;--I) {
   const auto& E=PC->Combat->RecentEvents[I];

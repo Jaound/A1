@@ -23,6 +23,7 @@
 #include "UnrealClient.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/App.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Camera/CameraActor.h"
@@ -236,6 +237,7 @@ void AOVController::BeginPlay()
 }
 void AOVController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+ MoveGhosts.Clear();
  HideCampaignOverlay();
  ShieldBubbleMeshes.Reset();
  DeathThroes.Reset();
@@ -1135,7 +1137,7 @@ void AOVController::Action(FName Name)
    } else Accepted=Combat->RequestFire(Selected,Mount);
    LastAction=Accepted?TEXT("발사 요청 접수 · 조준/사거리/시설 조건 충족 시 한 차례 발사"):TEXT("발사 요청 거부 · 표적/소유/무장 상태 확인");
   }
-  if(Name==TEXT("Move")) { bPlacing=true; InputMode=EOVInputMode::Move; Preview=Selected->GetActorLocation(); PlacementPlaneZ=Preview.Z; OrderInput.Reset(); LastAction=(bPlayGame3?TEXT("평면 위치 지정 · Shift 드래그 고도 · 클릭/Enter 확정"):TEXT("평면 위치 지정 · Shift/우클릭 고도 · 클릭/Enter 확정")); }
+  if(Name==TEXT("Move")) { CancelRightMove(); ResetMoveAim(); bPlacing=true; InputMode=EOVInputMode::Move; Preview=Selected->GetActorLocation(); PlacementPlaneZ=Preview.Z; OrderInput.Reset(); LastAction=(bPlayGame3?TEXT("고도 Z 상승 · C 하강 · Shift 정밀 · 클릭/Enter 확정"):TEXT("평면 위치 지정 · Shift/우클릭 고도 · 클릭/Enter 확정")); }
   if(Name==TEXT("Up") && bPlacing) Preview.Z=FMath::Min(Preview.Z+250*AltitudeScale(),CommandMaxZ());
   if(Name==TEXT("Down") && bPlacing) Preview.Z=FMath::Max(Preview.Z-250*AltitudeScale(),CommandMinZ());
   if(Name==TEXT("Confirm")) ConfirmMove();
@@ -1146,7 +1148,7 @@ void AOVController::Action(FName Name)
   if(Name==TEXT("Port") || Name==TEXT("Starboard")) { FRotator Attitude=Selected->GetActorRotation(); Attitude.Yaw+=Name==TEXT("Port")?-90:90; Selected->SetManualAttitude(Attitude); }
   if(Name==TEXT("Repair")) LastAction=TEXT("보급 수리 미지원 · 시험 수리는 DEV에서만 가능");
  }
- if(Name==TEXT("Cancel")) { bFleetDrag=false; bPlacing=false; InputMode=EOVInputMode::None; bRightGesture=false; }
+ if(Name==TEXT("Cancel")) { CancelRightMove(); bFleetDrag=false; bPlacing=false; InputMode=EOVInputMode::None; bRightGesture=false; }
  if(Name==TEXT("Focus") && Selected) { bFollow=!bFollow && !Selected->Systems->bWrecked; if(bFollow || !bPlayGame3) CameraFocus=Selected->GetActorLocation(); }
  if(Name==TEXT("Details")) if(AOVHUD* HUD=Cast<AOVHUD>(GetHUD())) HUD->OpenDetails();
  if(Selected && Selected->Systems->Layout) {
@@ -1175,30 +1177,6 @@ void AOVController::Action(FName Name)
   }
  }
  UE_LOG(LogTemp,Display,TEXT("OV: Action=%s paused=%d speed=%.0f"),*Name.ToString(),bSimulationPaused,SimulationSpeed);
-}
-void AOVController::ConfirmMove()
-{
- if(!bPlacing || !Selected || !Selected->bFriendly || !Selected->Systems->CanCommand()) return;
- for(AOVShip* Ship:Selection) if(Ship->bFriendly && Ship->Systems->CanCommand()) { GetWorld()->GetSubsystem<UOVLogisticsSubsystem>()->CancelFieldOrder(Ship); Transport->SuspendShuttle(Ship); Ship->SetAutomation(false,Ship->IsAttackAutomatic()); Ship->SetDestination(Preview+(Ship->GetActorLocation()-Selected->GetActorLocation())); }
- bPlacing=false; InputMode=EOVInputMode::None;
- LastAction=FString::Printf(TEXT("이동 명령 수락 · X %.0fm  Y %.0fm  고도 %.0fm"),Preview.X/100,Preview.Y/100,Preview.Z/100);
- UE_LOG(LogTemp,Display,TEXT("OV: %s"),*LastAction);
-}
-void AOVController::UpdatePreview()
-{
- FVector Origin=FVector::ZeroVector,Direction=FVector::ZeroVector; float X=0,Y=0;
- int32 Width=0,Height=0;
- GetViewportSize(Width,Height);
- const bool Inside=GetMousePosition(X,Y)&&X>=0&&Y>=0&&X<Width&&Y<Height;
- const AOVHUD* HUD=Cast<AOVHUD>(GetHUD());
- const auto* Viewport=GetWorld()->GetGameViewport();
- const bool Blocked=!Inside || !Viewport || !Viewport->Viewport || !Viewport->Viewport->HasFocus() || !DeprojectMousePositionToWorld(Origin,Direction) || (HUD && HUD->IsOverPanel(X,Y));
- SampleOrderCursor(Origin,Direction,Y,IsInputKeyDown(EKeys::LeftShift)||IsInputKeyDown(EKeys::RightShift)||(!bPlayGame3&&IsInputKeyDown(EKeys::RightMouseButton)),Blocked);
-}
-void AOVController::SampleOrderCursor(FVector Origin,FVector Direction,float MouseY,bool Altitude,bool Blocked)
-{
- FVector Raw=Preview; const bool Valid=!Blocked&&FOVOrderInput::Project(Origin,Direction,PlacementPlaneZ,Raw,ProjectionNearDistance,CommandRayLength());
- OrderInput.Sample(Preview,Raw,MouseY,Altitude,Blocked||!Valid,static_cast<float>(AltitudeUnitsPerPixel*AltitudeScale()),CommandXY(),CommandMinZ(),CommandMaxZ());
 }
 void AOVController::IssueHeading(FVector Point)
 {
@@ -1290,6 +1268,8 @@ void AOVController::UpdateCamera()
 void AOVController::CancelRightMove()
 {
  RightMove={};
+ bTargetClick=false;
+ bVRightHeld=false;
  RightCommander.Reset();
  RightTarget.Reset();
  bRightHeading=false;
@@ -1327,61 +1307,6 @@ void AOVController::UpdateOrbit(FVector2D Cursor)
   if(HUD->HasOrbitPreview()) HUD->OrbitPreview(Delta);
   else OrbitGesture={};
  }
-}
-
-void AOVController::UpdateRightMove(FVector2D Cursor)
-{
- Preview=RightMove.Sample(Cursor,AltitudeScale(),CommandMinZ(),CommandMaxZ());
- OrderInput.bShowAltitude=!bRightHeading && RightMove.MaxTravelSquared>=FMath::Square(8.0);
- if(bRightHeading) Preview.Z=RightMove.Anchor.Z;
-}
-
-void AOVController::HandleRightMove(bool Pressed, FVector2D Cursor, bool InWorld, bool Shift, bool Ctrl)
-{
- if(Pressed)
- {
-  if(RightMove.bActive || !InWorld || bPlacing || InputMode!=EOVInputMode::None ||
-     OrbitGesture.Surface!=EOVOrbitSurface::None || !Selected || !Selected->bFriendly ||
-     !Selected->Systems->CanCommand()) return;
-
-  RightCommander=Selected;
-  bRightHeading=Ctrl;
-  if(!Shift && !Ctrl)
-  {
-   FHitResult Hit;
-   if(GetHitResultAtScreenPosition(Cursor,ECC_Visibility,false,Hit))
-   {
-    AOVShip* Ship=Cast<AOVShip>(Hit.GetActor());
-    if(Ship && !Ship->bFriendly && !Ship->Systems->bWrecked) RightTarget=Ship;
-   }
-  }
-
-  PlacementPlaneZ=Selected->GetActorLocation().Z;
-  FVector Origin,Direction,Point=Selected->GetActorLocation();
-  const bool Valid=DeprojectScreenPositionToWorld(Cursor.X,Cursor.Y,Origin,Direction) &&
-   FOVOrderInput::Project(Origin,Direction,PlacementPlaneZ,Point,ProjectionNearDistance,CommandRayLength());
-  Point.X=FMath::Clamp(Point.X,-CommandXY(),CommandXY());
-  Point.Y=FMath::Clamp(Point.Y,-CommandXY(),CommandXY());
-  RightMove.Begin(Cursor,Point,Valid);
-  UpdateRightMove(Cursor);
-  LastAction=TEXT("우클릭 XY 고정 · 드래그로 고도 · 해제로 명령 확정");
-  return;
- }
-
- if(!RightMove.bActive) return;
- UpdateRightMove(Cursor);
- const bool Allowed=InWorld && Selected && RightCommander.Get()==Selected && Selected->Systems->CanCommand();
- if(RightMove.Finish(Allowed))
- {
-  if(RightTarget.IsValid() && !RightTarget->Systems->bWrecked && RightMove.MaxTravelSquared<=FMath::Square(25.0))
-   SetTarget(RightTarget.Get());
-  else if(RightMove.bValidPoint)
-  {
-   if(bRightHeading) IssueHeading(Preview);
-   else { bPlacing=true; ConfirmMove(); }
-  }
- }
- CancelRightMove();
 }
 
 bool AOVController::InputKey(const FInputKeyEventArgs& Params)
@@ -1524,10 +1449,21 @@ bool AOVController::InputKey(const FInputKeyEventArgs& Params)
    return true;
   }
   if(HUD && HUD->PickingShip() && Key==EKeys::RightMouseButton)return true;
+  if(Pressed && (Key==EKeys::Escape || Key==EKeys::BackSpace) && (RightMove.bActive || bPlacing))
+  {
+   Action(TEXT("Cancel"));
+   return true;
+  }
   if(bPlayGame3 && Key==EKeys::RightMouseButton)
   {
    const bool Shift=Params.Viewport && (Params.Viewport->KeyState(EKeys::LeftShift)||Params.Viewport->KeyState(EKeys::RightShift));
    const bool Ctrl=Params.Viewport && (Params.Viewport->KeyState(EKeys::LeftControl)||Params.Viewport->KeyState(EKeys::RightControl));
+   if (bPlacing)
+   {
+    if (Released || (Pressed && Inside && !OverUI)) bVRightHeld=Pressed;
+    if (Pressed && bVRightHeld) UpdatePreview();
+    return true;
+   }
    if (Pressed && Inside && !OverUI && !Shift && !Ctrl && HUD && !bPlacing &&
        InputMode==EOVInputMode::None && !RightMove.bActive && HUD->RequestDockAt(Cursor)) return true;
    HandleRightMove(Pressed,Cursor,Inside&&!OverUI&&(Pressed||Params.Viewport->HasFocus()),Shift,Ctrl);
@@ -1714,6 +1650,10 @@ void AOVController::PlayerTick(float DeltaTime)
 {
  Super::PlayerTick(DeltaTime);
  if(!RangeCamera) return;
+ ON_SCOPE_EXIT
+ {
+  MoveGhosts.Update(*this,HasMovePreview() && IsMoveValid());
+ };
  const auto* Client=GetWorld()->GetGameViewport();
  FViewport* Viewport=Client?Client->Viewport:nullptr;
  const bool Focused=Viewport&&Viewport->HasFocus();
@@ -1742,13 +1682,14 @@ void AOVController::PlayerTick(float DeltaTime)
   else
   {
    if (Inside) UpdateOrbit(Cursor);
-   if (RightMove.bActive) UpdateRightMove(Cursor);
+   if (RightMove.bActive && Inside) UpdateRightMove(Cursor,Viewport->KeyState(EKeys::LeftShift)||Viewport->KeyState(EKeys::RightShift));
    if (bFleetDrag) FleetDragEnd=Cursor;
    if(InputMode==EOVInputMode::Target && Inside && WasInputKeyJustPressed(EKeys::LeftMouseButton) && !HUD->IsOverPanel(MX,MY)) {
     FHitResult hit;
     if(GetHitResultAtScreenPosition(Cursor,ECC_Visibility,false,hit))
      if(auto* target=Cast<AOVShip>(hit.GetActor())) SetTarget(target);
    }
+   if (Inside && !HUD->IsOverPanel(MX,MY) && !HUD->HasBasePlacement() && !RightMove.bActive && ActionPressed(TEXT("OVMove"))) Action(TEXT("Move"));
    if (bPlacing && !HUD->HasBasePlacement()) {
     UpdatePreview();
     if (Inside && !HUD->IsOverPanel(MX,MY) &&
@@ -1795,7 +1736,7 @@ void AOVController::PlayerTick(float DeltaTime)
  else
  {
   UpdateOrbit(Cursor);
-  if(RightMove.bActive) UpdateRightMove(Cursor);
+  if(RightMove.bActive && Inside) UpdateRightMove(Cursor,Viewport->KeyState(EKeys::LeftShift)||Viewport->KeyState(EKeys::RightShift));
  }
 
  const bool Shift=IsInputKeyDown(EKeys::LeftShift)||IsInputKeyDown(EKeys::RightShift);
@@ -1864,7 +1805,7 @@ void AOVController::PlayerTick(float DeltaTime)
  }
  if(InWorld) {
   if(ActionPressed(TEXT("OVFollow"))) Action(TEXT("Focus"));
-  if(ActionPressed(TEXT("OVMove"))) Action(TEXT("Move"));
+  if(!RightMove.bActive && ActionPressed(TEXT("OVMove"))) Action(TEXT("Move"));
   if(ActionPressed(TEXT("OVTarget"))) Action(TEXT("Target"));
   if(ActionPressed(TEXT("OVHeading"))) Action(TEXT("Heading"));
   if(ActionPressed(TEXT("OVStop"))) Action(TEXT("Stop"));
@@ -1954,15 +1895,7 @@ void AOVController::PlayerTick(float DeltaTime)
    if(S->HitEventId>0&&bDeveloperMode) { DrawDebugSphere(GetWorld(),S->LastWorldHit,40,10,FColor::Magenta,false,-1,0,4); if(L->Slots.IsValidIndex(S->LastDamageIndex)) DrawDebugLine(GetWorld(),S->LastWorldHit,Transform.TransformPosition(L->Slots[S->LastDamageIndex].LocalCenter),FColor::Magenta,false,-1,0,3); }
   }
  }
- if(bPlacing || (RightMove.bActive && RightMove.bValidPoint)) {
-  const FVector Ground(Preview.X,Preview.Y,PlacementPlaneZ);
-  // The disc and projection use exactly the same selected-ship elevation.
-  DrawDebugCircle(GetWorld(),Ground,600,48,FColor(30,110,140),false,-1,0,2,FVector::ForwardVector,FVector::RightVector,false);
-  if(OrderInput.bShowAltitude) DrawDebugLine(GetWorld(),Ground,Preview,FColor::Yellow,false,-1,0,5);
-  DrawDebugSphere(GetWorld(),Preview,90*(CalibrationScenario>=0?20:1),16,FColor::Yellow,false,-1,0,3);
-  DrawDebugCircle(GetWorld(),Ground,180*(CalibrationScenario>=0?20:1),32,FColor::Yellow,false,-1,0,3,FVector::ForwardVector,FVector::RightVector,false);
-  if(Selected) DrawDebugLine(GetWorld(),Selected->GetActorLocation(),Preview,FColor::Yellow,false,-1,0,2);
- }
+
 }
 
 bool AOVController::DamageEnvironmentAsteroid(int32 index,float damage)

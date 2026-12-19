@@ -948,3 +948,17 @@ SSD 작업본의 시작 커밋은 `e8bb100`이다. 기존 HUD·프리뷰·설정
 - 최종 PIE Pursuit 35/35 통과. 실제 3막 인계에서 시작해 정상 비용과 습격을 유지하고, 중간 저장·복원 후 구축전함을 건조했다. 함선을 옮겨 출항로를 확보하고 증원한 뒤 S6-B 기함과 S6-A 생산 거점을 차례로 격파했다. 적 본거지가 살아 있는 상태에서 항복 승리와 전역 종료를 확인했다. 별도 PIE Front 31/31, Cygnus 7/7, Sample 3/3 통과.
 - 마지막 SolarisRelease 전체 자동 검사 188/188 통과. 캠페인 18개 포함, 경고 동반 성공 51개, 실패·미실행 0개, 종료 코드 0. Win64 Development Editor 및 Game, Windows 패키징 성공. 새 패키지 전역 선택 화면을 열어 두었다. 기존 로컬 DefaultEngine.ini와 빌드 로그는 그대로 두었다.
 - 남은 검증은 방화벽 대화상자가 해소된 뒤 Windows 패키지에서 마우스로 두 결말까지 플레이하고 특이점 강습의 반복 승률을 측정하는 것이다. 독립 오메가의 관문 전투는 순차 처리된다. 성채의 시설별 공간 방호막과 비상 접안 연출은 후속 과제다.
+
+### 수직 이동 · 첫 입력 위치와 고도 분리
+
+- 시작 기준은 개발 브랜치 codex/phase1-playground의 로컬·원격 15945ad, UE 5.8이다. 사용자 설정 DefaultEngine.ini와 Build/ 아래 로그는 제외한다.
+- 실습 목표는 40m 상공에 있지만 기존 조준은 함선 고도에만 투영해 시선 하향각 30도에서 수평으로 69.3m 벗어난다. 고도 8픽셀 전환 시 최대 12.32m 점프와 적 표적 25픽셀 우선 판정, V 경로의 오래된 좌표 확정을 함께 점검한다.
+- 목표는 선택 함선 수직 이동, 표식 수평 좌표 고정 및 먼 투영 거부, 확대·정밀 감도와 공통 미리보기, 편대 상대 좌표 유지다. OVController·OVOrderInput·OVControlProfile, HUD 및 선체 미리보기, 실습과 검사를 수정하고 에디터·PIE·패키지 검증 후 기록한다.
+
+### 수직 이동 · 구현 및 검증 결과
+
+- `OVControllerMove.cpp`, `OVController`, `OVMoveInput.h`, `OVOrderInput.h`, `OVControlProfile.h`에 최초 수평점 고정, 제자리 이동, 표식 좌표 보정, 불안정한 투영 거부, 확대율과 Shift에 따른 감도를 반영했다. V와 우클릭에서 같은 수평 기준과 고도 조작을 사용한다.
+- `OVHUDMove.cpp`, `OVMoveGhosts`, `OVHUD`와 캠페인·실습·전장 안내에 편대별 실제 선체, 수평 고리, 높이, 예상 시간을 연결했다. 이동 불가 함선을 제외하고 편대 전체가 들어가는 범위에서 높이를 조절한다.
+- UE 5.8.4 Win64 Development Editor와 Game 빌드 성공. 입력·선체 검사 포함 자동 190/190 통과(경고 동반 51). `Tools/ValidateAltitude.py`의 실습 1장 PIE 최종 42/42 통과. 두 척의 수직 상승, 사선 하강, V 이동 시 실제 도착 좌표와 상대 간격을 확인했다.
+- Windows 패키징 성공. `I:/2026_2/GDD/OrbitalVanguard-Playtests/Flight-Altitude/Windows`에서 50코스트 전투를 열었다. Windows 보안 경고로 직접 입력 확인은 남아 있다. 별도 구형 `Tools/ValidatePhase2A.py`는 이전 시험 함선의 선미 엔진 배치 조건에 걸려 입력 검사 전에 중단됐다. 후속 점검 시 원본 배치 호환성을 검토한다.
+- [재현 순서, 빌드 명령과 검사 범위](validation/Altitude/README.md)와 [도착 좌표 기록](validation/Altitude/PIE.json)을 남겼다.
