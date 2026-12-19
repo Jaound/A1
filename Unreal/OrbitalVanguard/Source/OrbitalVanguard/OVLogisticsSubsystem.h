@@ -143,6 +143,9 @@ public:
     static FVector StandardHullPrice(FName Hull);
     void RepairBerthedHull(AOVShip* Host,AOVShip* Guest,float GameDelta,float RateScale);
     bool OrderRepair(AOVShip* Source, AOVShip* Target);
+    static bool NeedsFieldRepair(const AOVShip* Target);
+    bool HasFieldRepairOrder(AOVShip* Source, AOVShip* Target) const;
+    bool CanReachAndRepair(AOVShip* Source, AOVShip* Target) const;
     void CancelFieldOrder(AOVShip* Source);
     void ResetFieldOrders();
     UFUNCTION(BlueprintCallable) bool ToggleInternalRepair(AOVShip* Ship);

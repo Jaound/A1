@@ -2,11 +2,13 @@ void FOVCampaignCombat::ObserveTraining(AOVController& PC)
 {
     const double Travel = FVector::Dist(InitialCamera,OVCampaignTactics::CameraEye(PC));
     bCameraMoved |= Travel >= 15000.;
-    int32 Selected = 0;
+    int32 Selected = 0, Available = 0;
     for (auto& Weak : Deployed)
     {
         auto* Ship = Weak.Get();
-        if (!OVCampaignTactics::Alive(Ship) || !OVCampaignTactics::LineShip(Ship)) continue;
+        if (!OVCampaignTactics::Alive(Ship) || !OVCampaignTactics::LineShip(Ship) || !Ship->bFriendly ||
+            Ship->IsHidden() || PC.Combat->IsDeparted(Ship)) continue;
+        ++Available;
         if (PC.Selection.Contains(Ship)) ++Selected;
         if (bSurveyed && PC.bSimulationPaused && Ship->bHasDestination &&
             Ship->Destination.Z >= Alpha.Z - 7500 && FVector::Dist(Ship->Destination,Alpha) <= 16000.)
@@ -14,9 +16,9 @@ void FOVCampaignCombat::ObserveTraining(AOVController& PC)
         if (bQueued && !PC.bSimulationPaused && FVector::Dist(Ship->GetActorLocation(),Alpha) < 13500.)
             bReached = true;
     }
-    bSurveyed |= bCameraMoved && Selected == 3;
-    if (!bSurveyed) Report = FString::Printf(TEXT("시야 이동 %d / 150 m  ·  전투함 %d / 3"),
-        bCameraMoved ? 150 : FMath::FloorToInt(Travel / 100.),Selected);
+    bSurveyed |= bCameraMoved && Available > 0 && Selected == Available;
+    if (!bSurveyed) Report = FString::Printf(TEXT("시야 이동 %d / 150 m  ·  전투함 %d / %d"),
+        bCameraMoved ? 150 : FMath::FloorToInt(Travel / 100.),Selected,Available);
     else if (!bReached) Report = bQueued ? TEXT("이동 예약 완료 · Space로 재개") : TEXT("정지 후 알파 지정 · 고도 +280 m");
     else
     {
@@ -38,37 +40,82 @@ void FOVCampaignCombat::ObserveTraining(AOVController& PC)
     }
 }
 
+void FOVCampaignCombat::ObserveRepair(AOVController& PC)
+{
+    using namespace OVCampaignTactics;
+    if (bRepaired) return;
+    const auto IsSurvivor = [&](AOVShip* Ship)
+    {
+        return Alive(Ship) && Ship->bFriendly && LineShip(Ship) && !Ship->IsHidden() && !PC.Combat->IsDeparted(Ship);
+    };
+    if (bRepairOrdered)
+    {
+        AOVShip* Target = RepairTarget.Get();
+        auto* Support = FindTender(PC,Target,true);
+        auto* Logistics = PC.GetWorld()->GetSubsystem<UOVLogisticsSubsystem>();
+        if (IsSurvivor(Target) && !UOVLogisticsSubsystem::NeedsFieldRepair(Target))
+        {
+            bRepaired = true;
+            return;
+        }
+        if (IsSurvivor(Target) && Support && Logistics->CanReachAndRepair(Support,Target))
+        {
+            Report = Logistics->RepairStatus(Support);
+            return;
+        }
+        if (Support) Logistics->CancelFieldOrder(Support);
+        bRepairOrdered = false;
+        RepairTarget.Reset();
+        PC.Campaign->Message = TEXT("현장 수리 중단 · 수리함과 적재 자원을 확인한 뒤 다시 지시하세요.");
+    }
+    // A clean victory needs no inspection flight. An unavailable tender must not
+    // make real damage look like a clean victory.
+    bRepaired = !Deployed.ContainsByPredicate([&](const auto& Ship)
+    {
+        return IsSurvivor(Ship.Get()) && UOVLogisticsSubsystem::NeedsFieldRepair(Ship.Get());
+    });
+}
+
 bool FOVCampaignCombat::Repair(AOVController& PC)
 {
     using namespace OVCampaignTactics;
-    auto* Support = Friendly(PC,TEXT("repair"));
-    if (!Support)
-    {
-        Support = Spawn(PC,TEXT("repair"),true,FVector(-55000,0,0));
-        if (!Support) return false;
-        Deployed.Add(Support);
-    }
+    if (Stage != 5 || !bCleared) return false;
+    ObserveRepair(PC);
+    if (bRepaired || bRepairOrdered) return true;
     auto* Logistics = PC.GetWorld()->GetSubsystem<UOVLogisticsSubsystem>();
-    for (auto& Weak : Deployed)
+    auto Dispatch = [&]()
     {
-        auto* Candidate = Weak.Get();
-        if (!Alive(Candidate) || !LineShip(Candidate) || !Logistics->OrderRepair(Support,Candidate)) continue;
-        RepairTarget = Candidate;
-        Candidate->StopMovement();
-        bRepairOrdered = true;
-        return true;
-    }
-    // A flawless sortie has no valid repair link. Bring the tender alongside for inspection.
-    for (auto& Weak : Deployed)
-        if (auto* Candidate = Weak.Get(); Alive(Candidate) && LineShip(Candidate))
+        for (auto& Weak : Deployed)
         {
+            auto* Candidate = Weak.Get();
+            if (!Alive(Candidate) || !Candidate->bFriendly || !LineShip(Candidate) || Candidate->IsHidden() ||
+                PC.Combat->IsDeparted(Candidate)) continue;
+            auto* Support = FindTender(PC,Candidate,false);
+            if (!Support || !Logistics->OrderRepair(Support,Candidate)) continue;
             RepairTarget = Candidate;
             Candidate->StopMovement();
-            Support->SetDestination(Candidate->GetActorLocation()+FVector(-12000,0,0));
             bRepairOrdered = true;
-            CheckSeconds = 4;
+            Report = Logistics->RepairStatus(Support);
             return true;
         }
+        return false;
+    };
+    if (Dispatch()) return true;
+    // One additional tender per battle. It carries the standard hull's own
+    // stock, with no refills for deployed or depleted ships.
+    if (!PC.Campaign->Grants.Contains(EmergencyRepairGrant))
+    {
+        if (auto* Support = Spawn(PC,TEXT("repair"),true,FVector(-55000,0,0)))
+        {
+            PC.Campaign->Grants.Add(EmergencyRepairGrant);
+            Deployed.Add(Support);
+            PC.Campaign->Message = TEXT("북부 관문에서 긴급 수리함 도착 · 손상함에 접근합니다.");
+            if (Dispatch()) return true;
+        }
+    }
+    bFailed = true;
+    PC.bSimulationPaused = true;
+    PC.Campaign->Message = TEXT("긴급 수리함도 지원할 수 없습니다. 교전 재도전으로 전투 직전부터 시작하세요.");
     return false;
 }
 
@@ -482,25 +529,7 @@ void FOVCampaignCombat::Step(AOVController& PC, float GameDelta)
                 ++CapitalShips;
     if ((!Hulls && !(Stage == 6 && !bStandalone) && !bBoardingRescue) || (bOmega && !CapitalShips)) bFailed = true;
     if (bFailed) { PC.bSimulationPaused = true; return; }
-    if (Stage == 5 && bCleared && bRepairOrdered)
-    {
-        auto* Support = Friendly(PC,TEXT("repair"));
-        if (!Support || !Alive(RepairTarget.Get())) { bRepairOrdered = false; CheckSeconds = 0; return; }
-        if (CheckSeconds > 0)
-        {
-            if (FVector::Dist(Support->GetActorLocation(),RepairTarget->GetActorLocation()) < 20000)
-                CheckSeconds -= GameDelta;
-            bRepaired = CheckSeconds <= 0;
-            Report = TEXT("무손실 귀환 · 수리함 점검 중");
-        }
-        else
-        {
-            Report = PC.GetWorld()->GetSubsystem<UOVLogisticsSubsystem>()->RepairStatus(Support);
-            bRepaired = Report == TEXT("수리 완료");
-            if (Report.Contains(TEXT("부족")) || Report.Contains(TEXT("소진")) || Report.Contains(TEXT("중단")))
-                bRepairOrdered = false;
-        }
-    }
+    if (Stage == 5 && bCleared) ObserveRepair(PC);
     UntilDecision -= GameDelta;
     if (GameDelta > 0 && UntilDecision <= 0 && !bCleared)
     {
@@ -521,6 +550,7 @@ bool FOVCampaignCombat::Action(AOVController& PC, FName Name)
         bFailed = Reader.IsError();
         if (!bFailed)
         {
+            if (Stage == 5) PC.Campaign->Grants.Remove(EmergencyRepairGrant);
             PC.Campaign->Objective = Stage == 1 || Stage == 7 ? 0 : PC.Campaign->Objective;
             PC.Campaign->bCheckpoint = true;
             PC.bSimulationPaused = true;
@@ -577,7 +607,7 @@ bool FOVCampaignCombat::Action(AOVController& PC, FName Name)
         return bOK;
     }
     if (Name == TEXT("CampRepair") || (Name == TEXT("CampEngage") && Stage == 5 && bCleared))
-        return bRepairOrdered || Repair(PC);
+        return Repair(PC);
     if (Name != TEXT("CampEngage") && Name != TEXT("CampLaunch") && Name != TEXT("CampOrbit")) return false;
     if (Stage == 1 && !bReached) return false;
     bEngaging = true;
@@ -619,7 +649,7 @@ FString FOVCampaignCombat::Status() const
     if (bFailed) return TEXT("임무 전력 상실 · 교전 재도전");
     if (Stage == 1 && !bReached) return Report;
     if (Stage == 7) return Report;
-    if (Stage == 5 && bCleared) return bRepairOrdered ? Report : TEXT("구역 확보 · 수리함에 점검 지시");
+    if (Stage == 5 && bCleared) return bRepairOrdered ? Report : TEXT("구역 확보 · 손상된 전투함 수리 필요");
     if (Stage == 6 && !bStandalone) return TEXT("안전 경계 2,000 m · 요새 사거리 밖");
     if (Stage == 9 && Sector == FOVCampaignMap::Omega)
         return FString::Printf(TEXT("성채 방호막 %d / 3 · 잔존 적함 %d"),Shields,Targets);

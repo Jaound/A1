@@ -962,3 +962,14 @@ SSD 작업본의 시작 커밋은 `e8bb100`이다. 기존 HUD·프리뷰·설정
 - UE 5.8.4 Win64 Development Editor와 Game 빌드 성공. 입력·선체 검사 포함 자동 190/190 통과(경고 동반 51). `Tools/ValidateAltitude.py`의 실습 1장 PIE 최종 42/42 통과. 두 척의 수직 상승, 사선 하강, V 이동 시 실제 도착 좌표와 상대 간격을 확인했다.
 - Windows 패키징 성공. `I:/2026_2/GDD/OrbitalVanguard-Playtests/Flight-Altitude/Windows`에서 50코스트 전투를 열었다. Windows 보안 경고로 직접 입력 확인은 남아 있다. 별도 구형 `Tools/ValidatePhase2A.py`는 이전 시험 함선의 선미 엔진 배치 조건에 걸려 입력 검사 전에 중단됐다. 후속 점검 시 원본 배치 호환성을 검토한다.
 - [재현 순서, 빌드 명령과 검사 범위](validation/Altitude/README.md)와 [도착 좌표 기록](validation/Altitude/PIE.json)을 남겼다.
+
+### 솔라리스 전역 3회 점검 · 기준과 순서
+
+- 로컬 및 원격 개발 기준 d6c2db6, 기획 work d07deb5. 기존 DefaultEngine.ini와 Build 로그는 유지한다. 기존 QA 저장을 Saved/Validation/Solaris/Review/PreReview로 복사하고 개인 저장과 분리했다.
+- 이전 빌드에서 ValidateSolaris.py의 도입부 1~8장과 모드 전환 68/68을 확인했다. 기본 순서에 포함되지 않는 선격파, 현장 수리 중단과 저장 구분을 1회차에서 보완한다. 2회차는 전역 항로와 습격 및 분할 전대, 3회차는 조작과 안내를 수정한 뒤 전체 회귀를 실행한다.
+
+#### 1회차 · 도입부와 복구
+
+- OVCampaignCombat, Orders, Save, OVLogisticsSubsystem을 수정했다. C01 선격파와 생존 전투함 선택, C05 무피해 통과, 수리 대상의 실제 상태와 명령 취소를 처리한다. OVCampaignSave와 Menu에서 후반 정규 전역과 자유 전역을 구분하고 다른 시나리오 자동 기록으로 재시작하는 것을 막는다. 세이브 형식은 유지했다.
+- 신규 검사의 함선 포인터 형식 오류를 수정한 뒤 Editor와 캠페인 21/21 통과. 여기에 재고 소진과 이동 불가 시 다른 수리함을 찾고, 필요하면 한 차례만 지원하는 보완과 검사 한 건을 추가했다. ValidateSolaris.py에 저장·작전 전환 확인을 추가했다.
+- 보완 후 Win64 Editor 재빌드 성공, 수리 검사 2/2와 독립 작전·정규 도입부 PIE 72/72 통과. 세이브를 바꿔도 인계 기록의 바이트가 유지되고 재개 시 원래 전략으로 복귀했다.

@@ -173,7 +173,7 @@ namespace
                 if(Resume[Start+i].IsEmpty())continue;
                 const float T=Y+655+i*34;
                 const bool Hot=Target(X,T-3,575,33,i?(Start?"LoadBattle":"Load"):(Start?"ResumeBattle":"Resume"));
-                Label(X,T,i?TEXT("수동 저장 불러오기"):TEXT("최근 작전 이어하기"),13,Hot?Gold:Ice,EOVTextRole::Button);
+                Label(X,T,i?TEXT("수동 저장 불러오기"):TEXT("자동 저장 이어하기"),13,Hot?Gold:Ice,EOVTextRole::Button);
                 Label(X+168,T+1,Resume[Start+i],12,Hot?C::White:Muted);
             }
             if(Start==0 && !HandoverRecord.IsEmpty())

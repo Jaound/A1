@@ -361,6 +361,8 @@ def play():
                     n=len(pc.ships)
                     check("reload",act("Load"))
                     check("same fleet & sector",len(pc.ships)==n and int(state()[3])==1)
+                    check("unrelated tactical retry cannot replace a campaign",
+                          not act("ResumeBattle") and state()[0]==mode and int(state()[3])==1)
                 if mode=="ScenarioAegisBreach":
                     jump(13,65)
                     check("blocked",pc.simulation_paused)
@@ -462,6 +464,13 @@ def play():
     order("MapOffensive")
     run_for(2,(9,0))
     check("reload act III",act("Resume") and where()==(9,0))
+    bookmark=out/"SaveGames"/"AutoSave_CampaignAct3_Start.sav"
+    original=bookmark.read_bytes()
+    order("MapBreakthrough","Save","Load")
+    check("late manual save preserves guided operation",state()[0]=="CampaignGuided" and state()[14]=="14")
+    check("handover bookmark remains stable",bookmark.read_bytes()==original)
+    order("LoadActIII")
+    check("handover restores earlier Helix directive",state()[14]=="27" and pc.simulation_paused)
     check("regression",pc.start_play_scenario("BaseTrial") and pc.campaign_report()=="Idle")
 
 

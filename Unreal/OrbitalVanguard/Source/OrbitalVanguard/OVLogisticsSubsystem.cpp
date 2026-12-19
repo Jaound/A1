@@ -236,6 +236,34 @@ void UOVLogisticsSubsystem::RepairBerthedHull(AOVShip* Host,AOVShip* Guest,float
     if(HP>0){Spend(*Stock,Cost*HP);S.HullHP+=HP;}
 }
 
+bool UOVLogisticsSubsystem::NeedsFieldRepair(const AOVShip* Target)
+{
+    return IsValid(Target) && Target->Systems && !Target->Systems->bWrecked && NeedsService(*Target->Systems);
+}
+
+bool UOVLogisticsSubsystem::CanReachAndRepair(AOVShip* Source, AOVShip* Target) const
+{
+    const auto* Stock = FindCargo(Source);
+    if (!Stock || Stock->Role != EOVDevLogisticsRole::Repair || !Active(Source) ||
+        !NeedsFieldRepair(Target) || Target->Systems->bNeutral || Source == Target ||
+        Source->IsHidden() || Target->IsHidden() || Source->bFTLCharging || Target->bFTLCharging ||
+        Source->Systems->FactionId != Target->Systems->FactionId || Target->Systems->MaxHullHP <= 0) return false;
+    if (!Source->Systems->CanMove() && SurfaceDistance(Source,Target) > 10500) return false;
+    const FVector Quote = PackageCost(Target->HullDefinitionId) * (.45 / Target->Systems->MaxHullHP);
+    return !Quote.IsZero() && ResourceLimit(*Stock,DamagedRoom(*Target->Systems,false) != INDEX_NONE ?
+        RoomCost(Quote) : Quote) > KINDA_SMALL_NUMBER;
+}
+
+bool UOVLogisticsSubsystem::HasFieldRepairOrder(AOVShip* Source, AOVShip* Target) const
+{
+    if (!IsValid(Source) || !IsValid(Target)) return false;
+    if (const auto* Order = Approaches.Find(Source)) return Order->Get() == Target;
+    return RepairLinks.ContainsByPredicate([Source,Target](const auto& Link)
+    {
+        return !Link.bHero && Link.Source == Source && Link.Target == Target;
+    });
+}
+
 void UOVLogisticsSubsystem::CancelFieldOrder(AOVShip* Source)
 {
     RepairOutcome.Remove(Source); Approaches.Remove(Source);

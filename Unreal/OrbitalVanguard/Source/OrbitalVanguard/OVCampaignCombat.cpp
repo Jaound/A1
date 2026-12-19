@@ -59,6 +59,22 @@ namespace OVCampaignTactics
         return nullptr;
     }
 
+    const FName EmergencyRepairGrant(TEXT("Grant_C05_EmergencyRepairShip"));
+
+    AOVShip* FindTender(AOVController& PC, AOVShip* Target, bool bExistingOrder)
+    {
+        if (!IsValid(Target)) return nullptr;
+        const auto* Logistics = PC.GetWorld()->GetSubsystem<UOVLogisticsSubsystem>();
+        for (AOVShip* Ship : PC.Ships)
+        {
+            if (!Alive(Ship) || !Ship->bFriendly || Ship->HullDefinitionId != TEXT("repair") ||
+                Ship->bUnderBaseControl || PC.Combat->IsDeparted(Ship)) continue;
+            if (bExistingOrder ? Logistics->HasFieldRepairOrder(Ship,Target) : Logistics->CanReachAndRepair(Ship,Target))
+                return Ship;
+        }
+        return nullptr;
+    }
+
     void Retire(AOVController& PC, AOVShip* Ship)
     {
         if (!IsValid(Ship)) return;
@@ -219,7 +235,6 @@ bool FOVCampaignCombat::Deploy(AOVController& PC)
         if (!Spawn(PC,TEXT("frigate"),true,{32000,0,0}) || !Spawn(PC,TEXT("corvette"),true,{27000,-9500,3500}) ||
             !Spawn(PC,TEXT("corvette"),true,{27000,9500,3500}) || !Spawn(PC,TEXT("repair"),true,{-14000,-13500,0})) return false;
     }
-    if (Stage == 5 && !OVCampaignTactics::Friendly(PC,TEXT("repair")) && !Spawn(PC,TEXT("repair"),true,{-55000,0,0})) return false;
     if (Stage == 7 && !bStandalone)
     {
         auto* Carrier = Spawn(PC,TEXT("carrier"),true,{-310000,-40000,12000});
@@ -441,7 +456,7 @@ bool FOVCampaignCombat::Start(AOVController& PC, int32 Chapter, int32 Objective,
     bSurveyed = bCameraMoved = bQueued = bReached = false;
     bLaunched = bBoarding = bCaptured = bLanded = bWeakened = bSafeOrbit = bEscaped = bLifeDisabled = false;
     bAssisting = bRepaired = bRepairOrdered = false;
-    Elapsed = UntilDecision = OrbitSeconds = CheckSeconds = 0;
+    Elapsed = UntilDecision = OrbitSeconds = 0;
     Targets = Hulls = Wave = Shields = 0;
     Report.Reset();
     PC.ClearSelection();
@@ -539,7 +554,8 @@ void FOVCampaignCombat::End(AOVController& PC)
 bool FOVCampaignCombat::Done(int32 Objective) const
 {
     if (!bActive || bFailed) return false;
-    if (Stage == 1) return Objective == 0 ? bSurveyed : Objective == 1 ? bReached : bCleared;
+    // A player who defeated the scouts in real time can skip both training prompts.
+    if (Stage == 1) return bCleared || (Objective == 0 && bSurveyed) || (Objective == 1 && bReached);
     if (Stage == 5) return bCleared && bRepaired;
     if (Stage == 7)
         return Objective == 0 ? bSafeOrbit : Objective == 1 ? bLaunched && bWeakened : bCaptured && (!bStandalone || bEscaped);

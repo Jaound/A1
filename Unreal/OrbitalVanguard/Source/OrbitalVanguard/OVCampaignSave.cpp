@@ -2,6 +2,9 @@
 #include "OVController.h"
 #include "Misc/Crc.h"
 #include "Misc/FileHelper.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
@@ -16,8 +19,28 @@ namespace
     }
     bool ValidStep(FName Mode,int32 Chapter,int32 Objective)
     {
-        return FOVCampaign::IsMode(Mode) && Chapter>=1 && Chapter<=9 && Objective>=0 &&
-            Objective<(Chapter==9?1:Chapter==8?2:3);
+        if(Chapter<1 || Chapter>9 || Objective<0 || Objective>=(Chapter==9?1:Chapter==8?2:3)) return false;
+        if(Mode=="CampaignSandbox" || Mode=="ScenarioOmegaFinale") return Chapter==9;
+        if(Mode=="ScenarioCygnusBoarding") return Chapter==7;
+        if(Mode=="ScenarioAegisBreach") return Chapter==6 || Chapter==9;
+        return Mode=="CampaignGuided";
+    }
+
+    const TCHAR* RecordTitle(FName Mode,int32 Chapter)
+    {
+        if(Mode=="ScenarioAegisBreach") return TEXT("아이기스 봉쇄 돌파");
+        if(Mode=="ScenarioOmegaFinale") return TEXT("오메가 총공세");
+        if(Mode=="ScenarioCygnusBoarding") return TEXT("특이점 강습");
+        if(Mode=="CampaignSandbox") return TEXT("자유 전역");
+        return Chapter==9 ? TEXT("솔라리스 수복 · 후반 전역") : FOVCampaign::Heading(Chapter);
+    }
+
+    bool MatchesSlot(const FString& Name,FName Mode,int32 Chapter)
+    {
+        if(Name==TEXT("AutoSave_CampaignAct3_Start") || Name==TEXT("OVSolarisAct3Sample"))
+            return Mode=="CampaignGuided" && Chapter==9;
+        const bool bSeparate=Mode.ToString().StartsWith(TEXT("Scenario"));
+        return Name==FOVCampaign::Slot(false,bSeparate) || Name==FOVCampaign::Slot(true,bSeparate);
     }
 }
 
@@ -67,7 +90,7 @@ bool FOVCampaign::Read(const FString& Name,TArray<uint8>& Payload)
     FMemoryReader Head(Data,true);
     FName Mode; int32 Chapter=0,Goal=0;
     Head<<Mode<<Chapter<<Goal;
-    if(Head.IsError() || !ValidStep(Mode,Chapter,Goal)) return false;
+    if(Head.IsError() || !ValidStep(Mode,Chapter,Goal) || !MatchesSlot(Name,Mode,Chapter)) return false;
     Payload=MoveTemp(Data);
     return true;
 }
@@ -80,10 +103,7 @@ FString FOVCampaign::Preview(const FString& Name)
     FName Mode; int32 Chapter=0,Goal=0;
     Head<<Mode<<Chapter<<Goal;
     const FDateTime Saved=IFileManager::Get().GetTimeStamp(*SavePath(Name));
-    const TCHAR* Label=Mode==TEXT("ScenarioAegisBreach") ? TEXT("아이기스 봉쇄 돌파") :
-        Mode==TEXT("ScenarioOmegaFinale") ? TEXT("오메가 총공세") :
-        Mode==TEXT("ScenarioCygnusBoarding") ? TEXT("특이점 강습") :
-        Chapter==9 ? TEXT("자유 전역") : Heading(Chapter);
+    const TCHAR* Label=RecordTitle(Mode,Chapter);
     return FString::Printf(TEXT("%s     /     %s"),Label,*Saved.ToString(TEXT("%m.%d  %H:%M UTC")));
 }
 
@@ -99,6 +119,8 @@ bool FOVCampaign::SaveGame(AOVController& PC,bool bManual)
     int32 Version=Format,Length=0;
     Out<<Magic<<Version<<Length<<Checksum;
     Serialize(Out,PC);
+    // Only keep the one-shot marker once its dedicated bookmark is on disk.
+    if(bActSave) Grants.Remove(TEXT("ActIII"));
     if(Out.IsError() || Data.Num()>MaxBytes) return false;
     Length=Data.Num()-16;
     Checksum=FCrc::MemCrc32(Data.GetData()+16,Length);
@@ -111,7 +133,29 @@ bool FOVCampaign::SaveGame(AOVController& PC,bool bManual)
         Files.MakeDirectory(*FPaths::GetPath(Path),true);
         return FFileHelper::SaveArrayToFile(Data,*Temp) && Files.Move(*Path,*Temp,true);
     };
-    if(!Write(Slot(bManual,bStandalone))) return false;
-    if(bActSave) return Write(TEXT("AutoSave_CampaignAct3_Start"));
+    if(bActSave)
+    {
+        if(!Write(TEXT("AutoSave_CampaignAct3_Start"))) return false;
+        Grants.Add(TEXT("ActIII"));
+    }
+    return Write(Slot(bManual,bStandalone));
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVCampaignRecordTest,"OrbitalVanguard.Campaign.Save.RecordIdentity",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+
+bool FOVCampaignRecordTest::RunTest(const FString&)
+{
+    TestNotEqual(TEXT("Guided late campaign is not the sandbox"),FString(RecordTitle("CampaignGuided",9)),
+        FString(RecordTitle("CampaignSandbox",9)));
+    TestTrue(TEXT("Guided campaign handover"),MatchesSlot(TEXT("AutoSave_CampaignAct3_Start"),"CampaignGuided",9));
+    TestFalse(TEXT("Sandbox cannot mask the handover"),MatchesSlot(TEXT("AutoSave_CampaignAct3_Start"),"CampaignSandbox",9));
+    TestFalse(TEXT("Intro cannot mask a sample"),MatchesSlot(TEXT("OVSolarisAct3Sample"),"CampaignGuided",7));
+    TestFalse(TEXT("Campaign slot rejects tactical save"),MatchesSlot(FOVCampaign::Slot(true,false),"ScenarioCygnusBoarding",7));
+    TestTrue(TEXT("Aegis keeps its own record after the siege"),ValidStep("ScenarioAegisBreach",9,0) &&
+        MatchesSlot(FOVCampaign::Slot(false,true),"ScenarioAegisBreach",9));
+    TestFalse(TEXT("Cygnus cannot load a late campaign"),ValidStep("ScenarioCygnusBoarding",9,0));
     return true;
 }
+#endif

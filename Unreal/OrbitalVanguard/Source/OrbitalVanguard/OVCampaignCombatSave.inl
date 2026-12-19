@@ -59,8 +59,15 @@ void FOVCampaignCombat::SaveState(FArchive& Ar, AOVController& PC, bool bInPlace
     Ar << Stage << Sector << bActive << bFailed << bGranted << bStandalone << bOmega << bHole;
     Ar << bSurveyed << bCameraMoved << bQueued << bReached << bAssisting << bHarassed << bWarned;
     Ar << bSafeOrbit << bEscaped << bLaunched << bWeakened << bBoarding << bLanded << bCaptured;
-    Ar << bEngaging << bRepairOrdered << bLifeDisabled << bCleared << bRepaired;
-    Ar << Wave << Targets << Hulls << Shields << Elapsed << UntilDecision << HarassSeconds << OrbitSeconds << CheckSeconds;
+    auto* Logistics = PC.GetWorld()->GetSubsystem<UOVLogisticsSubsystem>();
+    // Keep the original wire layout. Saving on the same frame as a player
+    // cancellation must not resurrect an approach on load.
+    bool bSavedOrder = Ar.IsSaving() && Stage == 5 && bRepairOrdered &&
+        FindTender(PC,RepairTarget.Get(),true) != nullptr;
+    float LegacyInspectionSeconds = 0;
+    Ar << bEngaging << bSavedOrder << bLifeDisabled << bCleared << bRepaired;
+    Ar << Wave << Targets << Hulls << Shields << Elapsed << UntilDecision << HarassSeconds << OrbitSeconds << LegacyInspectionSeconds;
+    if (Ar.IsLoading()) bRepairOrdered = bSavedOrder && LegacyInspectionSeconds <= 0;
     Ar << InitialCamera << Report;
     if (Ar.IsError() || Stage < 0 || Stage > 9 || Sector < INDEX_NONE || Sector >= FOVCampaignMap::Sectors)
     {
@@ -68,7 +75,6 @@ void FOVCampaignCombat::SaveState(FArchive& Ar, AOVController& PC, bool bInPlace
         return;
     }
     PrepareRoster(PC);
-    auto* Logistics = PC.GetWorld()->GetSubsystem<UOVLogisticsSubsystem>();
     auto& Interior = *PC.Interior;
     auto& Transit = *PC.Transport;
     auto& Carrier = *PC.Carrier;
@@ -132,7 +138,11 @@ void FOVCampaignCombat::SaveState(FArchive& Ar, AOVController& PC, bool bInPlace
         for (int32 I = PC.Ships.Num()-1; I >= 0; --I)
         {
             AOVShip* Ship = PC.Ships[I];
-            if (IsValid(Ship) && !Ids.Contains(Ship->BaseVesselId) && !Ship->bFriendly) Retire(PC,Ship);
+            if (!IsValid(Ship) || Ids.Contains(Ship->BaseVesselId)) continue;
+            // A C05 relief ship was created after the retry checkpoint. Roll it
+            // back too, leaving unrelated production orders untouched.
+            if (!Ship->bFriendly || (Stage == 5 && Ship->HullDefinitionId == TEXT("repair") && Deployed.Contains(Ship)))
+                Retire(PC,Ship);
         }
         // Rebuild room topology and purge failed assault operations before rebinding the actors.
         Interior.ResetScenario(Fleet.Ships);
@@ -230,6 +240,15 @@ void FOVCampaignCombat::SaveState(FArchive& Ar, AOVController& PC, bool bInPlace
     }
     Transit.RefreshPresence();
     Interior.RefreshPresence();
-    if (Stage == 5 && bRepairOrdered && RepairTarget.IsValid() && CheckSeconds <= 0 && Logistics->RepairLinks.IsEmpty())
-        if (auto* Support = Friendly(PC,TEXT("repair"))) bRepairOrdered = Logistics->OrderRepair(Support,RepairTarget.Get());
+    if (Stage == 5 && bRepairOrdered && !bRepaired)
+    {
+        // Active links already contain their setup progress. Only recreate a
+        // pending approach, even if another ship has an unrelated repair link.
+        auto* Target = RepairTarget.Get();
+        if (!FindTender(PC,Target,true))
+        {
+            auto* Support = FindTender(PC,Target,false);
+            bRepairOrdered = Support && Logistics->OrderRepair(Support,Target);
+        }
+    }
 }

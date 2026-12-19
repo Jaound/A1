@@ -37,7 +37,7 @@ private:
     bool bHarassed = false, bWarned = false, bSafeOrbit = false, bEscaped = false;
     bool bEngaging = false, bRepairOrdered = false, bLifeDisabled = false;
     int32 Wave = 0, Targets = 0, Hulls = 0, Shields = 0;
-    float Elapsed = 0, UntilDecision = 0, HarassSeconds = 0, OrbitSeconds = 0, CheckSeconds = 0;
+    float Elapsed = 0, UntilDecision = 0, HarassSeconds = 0, OrbitSeconds = 0;
     FVector InitialCamera = FVector::ZeroVector;
     TWeakObjectPtr<AOVShip> Fortress, Flagship, AirDefense, Harasser, RepairTarget;
     TArray<TWeakObjectPtr<AOVShip>> Deployed;
@@ -55,6 +55,7 @@ private:
     void NavigateOrbit(AOVController& PC, float Delta);
     void ObserveBoarding(AOVController& PC);
     void ObserveTraining(AOVController& PC);
+    void ObserveRepair(AOVController& PC);
     bool Repair(AOVController& PC);
     bool SendTeam(AOVController& PC);
     void SaveState(FArchive& Ar, AOVController& PC, bool bInPlace);

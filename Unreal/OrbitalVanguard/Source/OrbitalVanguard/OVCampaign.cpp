@@ -407,7 +407,11 @@ bool AOVController::CampaignAction(FName Command)
         FMemoryReader Check(PendingCampaignSave,true);
         FName Name;
         Check<<Name;
-        const bool bResult=!Check.IsError() && FOVCampaign::IsMode(Name) && StartPlayScenario(Name);
+        // Manual loads and title menu choices are explicit. An in-session retry
+        // must never silently launch the last operation from a shared slot.
+        const bool bRetry=Campaign && (Command=="Resume" || Command=="ResumeBattle");
+        const bool bResult=!Check.IsError() && FOVCampaign::IsMode(Name) &&
+            (!bRetry || Name==Campaign->Mode) && StartPlayScenario(Name);
         PendingCampaignSave.Reset();
         return bResult;
     }

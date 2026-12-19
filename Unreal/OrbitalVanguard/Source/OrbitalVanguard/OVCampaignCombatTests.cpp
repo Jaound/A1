@@ -9,6 +9,7 @@
 #include "OVController.h"
 #include "OVHeroSubsystem.h"
 #include "OVInteriorSubsystem.h"
+#include "OVLogisticsSubsystem.h"
 #include "OVPointDefenseSubsystem.h"
 #include "OVShip.h"
 #include "OVShipSystemsComponent.h"
@@ -104,6 +105,34 @@ bool FOVCampaignScoutTest::RunTest(const FString&)
         Restored.Step(Loaded,.2f);
     }
     TestTrue(TEXT("scouts defeated through calibrated weapons"),Restored.Done(2) && Loaded.Combat->HitCount > 0);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVCampaignScoutRecoveryTest,"OrbitalVanguard.Campaign.Combat.ScoutRecovery",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FOVCampaignScoutRecoveryTest::RunTest(const FString&)
+{
+    OVCampaignCombatTest::FScene Scene;
+    auto& PC = *Scene.PC;
+    auto& Combat = PC.Campaign->Combat;
+    if (!TestTrue(TEXT("C01 starts"),Combat.Start(PC,1,0)) || !TestEqual(TEXT("Original roster"),PC.Ships.Num(),6))
+        return false;
+    PC.Ships[2]->Systems->ForceWreckInstant();
+    PC.CameraFocus.X += 16000;
+    PC.SelectShipFromUser(PC.Ships[0],true);
+    Combat.Step(PC,0);
+    TestFalse(TEXT("One of two is insufficient"),Combat.Done(0));
+    PC.SelectShipFromUser(PC.Ships[1],true);
+    Combat.Step(PC,0);
+    TestTrue(TEXT("Select all surviving line ships"),Combat.Done(0));
+    PC.bSimulationPaused = false;
+    PC.Ships[4]->Systems->ForceWreckInstant();
+    Combat.Step(PC,.1f);
+    TestFalse(TEXT("One scout is not a fast pass"),Combat.Done(1));
+    PC.Ships[5]->Systems->ForceWreckInstant();
+    Combat.Step(PC,.1f);
+    TestTrue(TEXT("Both down without a paused order"),!Combat.bQueued && Combat.Done(1) && Combat.Done(2));
     return true;
 }
 
@@ -417,6 +446,136 @@ bool FOVCampaignRaidTest::RunTest(const FString&)
     if (!C.Spawn(PC,TEXT("bastion"),true,FVector::ZeroVector) || !C.Spawn(PC,TEXT("vector"),true,FVector::ZeroVector)) return false;
     bSuccess = Step(5,420);
     TestTrue(TEXT("C05 bastion and recovery · ") + C.Status(),bSuccess && C.bRepaired);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVCampaignRepairRecoveryTest,"OrbitalVanguard.Campaign.Combat.RepairRecovery",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FOVCampaignRepairRecoveryTest::RunTest(const FString&)
+{
+    for (const bool bDamage : {false,true})
+    {
+        OVCampaignCombatTest::FScene Scene;
+        auto& PC = *Scene.PC;
+        PC.Campaign->Chapter = 5;
+        auto& C = PC.Campaign->Combat;
+        auto* Fleet = Scene.World->GetSubsystem<UOVLogisticsSubsystem>();
+        auto* A = C.Spawn(PC,TEXT("frigate"),true,FVector::ZeroVector);
+        auto* B = C.Spawn(PC,TEXT("corvette"),true,FVector::ZeroVector);
+        auto* Tender = C.Spawn(PC,TEXT("repair"),true,FVector::ZeroVector);
+        if (!A || !B || !Tender || !C.Start(PC,5,2)) return false;
+        C.Step(PC,5);
+        if (bDamage)
+        {
+            A->Systems->HullHP -= 100;
+            B->Systems->HullHP -= 50;
+        }
+        for (int32 Wave = 0; Wave < 2; ++Wave)
+        {
+            for (AOVShip* Ship : PC.Ships)
+                if (!Ship->bFriendly && !Ship->Systems->bWrecked) Ship->Systems->ForceWreckInstant();
+            C.Step(PC,.1f);
+        }
+        if (!TestTrue(TEXT("Both waves down"),C.bCleared)) return false;
+        TestEqual(TEXT("Only a flawless sortie can skip repairs"),C.Done(2),!bDamage);
+        if (!bDamage) continue;
+
+        if (!TestTrue(TEXT("Repair ordered"),C.Action(PC,TEXT("CampRepair")) && Fleet->HasFieldRepairOrder(Tender,A))) return false;
+        Fleet->CancelFieldOrder(Tender);
+        C.Step(PC,0);
+        TestFalse(TEXT("Manual cancellation is not completion"),C.Done(2));
+        TestTrue(TEXT("Can immediately reissue"),C.Action(PC,TEXT("CampRepair")) && Fleet->HasFieldRepairOrder(Tender,A));
+        Tender->SetActorLocation(B->GetActorLocation()+FVector(0,5000,0));
+        if (!TestTrue(TEXT("Redirect to another damaged ship"),Fleet->OrderRepair(Tender,B))) return false;
+        Fleet->Simulate(8);
+        C.Step(PC,.1f);
+        TestTrue(TEXT("Finishing B cannot count as A"),!UOVLogisticsSubsystem::NeedsFieldRepair(B) && !C.Done(2));
+        if (!TestTrue(TEXT("Resume A"),C.Action(PC,TEXT("CampRepair")))) return false;
+
+        TArray<uint8> Data;
+        FMemoryWriter Save(Data,true);
+        C.Serialize(Save,PC);
+        OVCampaignCombatTest::FScene Copy;
+        auto& Loaded = *Copy.PC;
+        auto& Restored = Loaded.Campaign->Combat;
+        auto* Logistics = Copy.World->GetSubsystem<UOVLogisticsSubsystem>();
+        FMemoryReader Read(Data,true);
+        Restored.Serialize(Read,Loaded);
+        if (!TestTrue(TEXT("Restore approach"),!Read.IsError() && Read.AtEnd() && Loaded.Ships.Num()>=3 &&
+            Logistics->HasFieldRepairOrder(Loaded.Ships[2],Loaded.Ships[0]))) return false;
+        Loaded.Ships[2]->SetActorLocation(Loaded.Ships[0]->GetActorLocation()+FVector(0,5000,0));
+        Logistics->Simulate(1);
+        if (!TestEqual(TEXT("Single active link"),Logistics->RepairLinks.Num(),1)) return false;
+        TArray<uint8> SetupData;
+        FMemoryWriter SetupSave(SetupData,true);
+        Restored.Serialize(SetupSave,Loaded);
+        OVCampaignCombatTest::FScene Finish;
+        auto& FinalPC = *Finish.PC;
+        auto& FinalCombat = FinalPC.Campaign->Combat;
+        auto* FinalFleet = Finish.World->GetSubsystem<UOVLogisticsSubsystem>();
+        FMemoryReader SetupRead(SetupData,true);
+        FinalCombat.Serialize(SetupRead,FinalPC);
+        if (!TestTrue(TEXT("Keep one link and its setup progress"),!SetupRead.IsError() && SetupRead.AtEnd() &&
+            FinalFleet->RepairLinks.Num()==1 && FinalFleet->RepairLinks[0].SetupRemaining==2.f)) return false;
+        FinalFleet->Simulate(8);
+        FinalCombat.Step(FinalPC,.1f);
+        TestTrue(TEXT("A repaired on loaded actors"),FinalCombat.Done(2) && !UOVLogisticsSubsystem::NeedsFieldRepair(FinalPC.Ships[0]));
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVCampaignRepairReliefTest,"OrbitalVanguard.Campaign.Combat.RepairRelief",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FOVCampaignRepairReliefTest::RunTest(const FString&)
+{
+    OVCampaignCombatTest::FScene Scene;
+    auto& PC = *Scene.PC;
+    PC.Campaign->Chapter = 5;
+    PC.Campaign->Objective = 2;
+    auto& C = PC.Campaign->Combat;
+    auto* Logistics = Scene.World->GetSubsystem<UOVLogisticsSubsystem>();
+    auto* Target = C.Spawn(PC,TEXT("frigate"),true,FVector::ZeroVector);
+    auto* Empty = C.Spawn(PC,TEXT("repair"),true,FVector::ZeroVector);
+    auto* Tender = C.Spawn(PC,TEXT("repair"),true,FVector::ZeroVector);
+    if (!Target || !Empty || !Tender || !Logistics->SetDevMaterials(Empty,FVector::ZeroVector) ||
+        !C.Start(PC,5,2)) return false;
+    auto Clear = [&]()
+    {
+        C.Step(PC,5);
+        Target->Systems->HullHP -= 100;
+        for (int32 Wave = 0; Wave < 2; ++Wave)
+        {
+            for (AOVShip* Ship : PC.Ships)
+                if (!Ship->bFriendly && !Ship->Systems->bWrecked) Ship->Systems->ForceWreckInstant();
+            C.Step(PC,.1f);
+        }
+    };
+    Clear();
+    const int32 Original = PC.Ships.Num();
+    if (!TestTrue(TEXT("Use stocked ship before relief"),C.Action(PC,TEXT("CampRepair")) &&
+        Logistics->HasFieldRepairOrder(Tender,Target) && PC.Ships.Num()==Original)) return false;
+    for (const auto& Room : Tender->Systems->Layout->Slots)
+        if (Room.Facility == EOVFacilityType::Engine)
+            Tender->Systems->DebugDestroySlot(Room.SlotId,EOVDamageCause::External);
+    Tender->SetActorLocation(Target->GetActorLocation()+FVector(0,50000,0));
+    C.Step(PC,.1f);
+    if (!TestTrue(TEXT("Disable stranded order"),!Tender->Systems->CanMove() &&
+        !Logistics->HasFieldRepairOrder(Tender,Target) && !C.Done(2))) return false;
+    if (!TestTrue(TEXT("One standard relief tender"),C.Action(PC,TEXT("CampRepair")) &&
+        PC.Ships.Num()==Original+1 && Logistics->HasFieldRepairOrder(PC.Ships.Last(),Target))) return false;
+    TestTrue(TEXT("Repeated action is idempotent"),C.Action(PC,TEXT("CampRepair")) && PC.Ships.Num()==Original+1);
+    PC.Ships.Last()->Systems->ForceWreckInstant();
+    C.Step(PC,.1f);
+    TestFalse(TEXT("No repeated grants on loss"),C.Action(PC,TEXT("CampRepair")));
+    TestTrue(TEXT("Retry available"),C.bFailed && PC.Ships.Num()==Original+1);
+    if (!TestTrue(TEXT("Rewind to pre-battle fleet"),C.Action(PC,TEXT("CampRetry")) &&
+        !C.bFailed && PC.Ships.Num()==3 && Tender->Systems->CanMove())) return false;
+    Clear();
+    Tender->Systems->ForceWreckInstant();
+    TestTrue(TEXT("New attempt gets a single fresh reinforcement"),C.Action(PC,TEXT("CampRepair")) &&
+        PC.Ships.Num()==Original+1 && Logistics->HasFieldRepairOrder(PC.Ships.Last(),Target));
     return true;
 }
 
