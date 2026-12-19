@@ -44,7 +44,33 @@ const TCHAR* FOVCampaign::Heading(int32 Stage)
 
 const FOVTransmission& FOVCampaign::Brief() const
 {
-    return Calls[Chapter==9 ? 23 : FMath::Clamp((Chapter-1)*3+Objective,0,22)];
+    if (Chapter!=9) return Calls[FMath::Clamp((Chapter-1)*3+Objective,0,22)];
+    using FMap=FOVCampaignMap;
+    const int32 At=GoalSector();
+    static const FOVTransmission Bypass={TEXT("제3막   시그너스 배후 기동"),TEXT("S2-G2에서 S3-G2로 넘어가 봉쇄선의 증원을 끊으세요."),TEXT("적의 시선이 남쪽으로 쏠렸습니다. 지금입니다."),TEXT("Atlas"),TEXT("북부 관문 정찰"),2};
+    static const FOVTransmission Aegis={TEXT("제3막   아이기스 직항로 개방"),TEXT("S3-G1에 도착하면 차단 경보를 확인하고 요새를 돌파하세요."),TEXT("이 관문을 열면 보급선이 시그너스를 돌지 않아도 됩니다."),TEXT("Atlas"),TEXT("봉쇄선 추적"),0};
+    static const FOVTransmission Vega={TEXT("베가   성운 광맥 확보"),TEXT("S4-A의 방어대를 격파하고 자원 전초와 셔틀을 배치하세요."),TEXT("최고급 광석을 보내면 대형 건조대를 올릴 수 있습니다."),TEXT("Atlas"),TEXT("베가로 이동"),1};
+    static const FOVTransmission Helix={TEXT("헬릭스   대각선 침투"),TEXT("S2-G4에서 S5-G2로 도약해 특이점 외곽의 적을 치세요."),TEXT("호를 그리며 전진하세요. 중심에서 1.8km는 위험합니다."),TEXT("Atlas"),TEXT("헬릭스 추적"),2};
+    static const FOVTransmission Rearm={TEXT("제4막   초대형함 지원망 구축"),TEXT("연구와 승격을 마치고 초대형 조선소와 접안 모듈을 연결하세요."),TEXT("32점 도크와 조선소가 모두 가동돼야 합니다."),TEXT("Atlas"),TEXT("보급선 확인"),1};
+    static const FOVTransmission Gate={TEXT("제5막   오메가 관문 돌파"),TEXT("북서나 남서 요새를 뚫으세요. 양쪽을 잡으면 증원이 줄어듭니다."),TEXT("도약 직후 포대 밖에서 전열을 정비할 수 있습니다."),TEXT("Atlas"),TEXT("공격 방면 선택"),2};
+    static const FOVTransmission Yard={TEXT("외곽 조선소 무력화"),TEXT("S6-A의 생산 시설을 파괴해 성채로 가는 증원을 끊으세요."),TEXT("마지막 함선이 도크를 나서기 전에 끝냅시다."),TEXT("Atlas"),TEXT("조선소 추적"),1};
+    static const FOVTransmission Krell={TEXT("크렐의 지휘함을 무력화"),TEXT("S6-B 방사능 회랑에서 기함과 잔여 호위대를 격파하세요."),TEXT("크렐의 신호입니다. 이번에는 퇴로가 없습니다."),TEXT("Atlas"),TEXT("기함 추적"),2};
+    static const FOVTransmission Raid={TEXT("철혈 습격 저지"),TEXT("경보 구역으로 이동해 전투를 지휘하거나 인접 요새에 맡기세요."),TEXT("먼저 보급선을 노리고 있습니다. 수송 방침을 확인하세요."),TEXT("Atlas"),TEXT("습격 위치"),0};
+    static const FOVTransmission Final={TEXT("제5막   철혈 성채 함락"),TEXT("랜스 사거리 밖에서 집결해 3중 쉴드와 중앙 코어를 파괴하세요."),TEXT("솔라리스에서 출항한 모두가 이 순간을 기다렸습니다."),TEXT("Atlas"),TEXT("성채 추적"),0};
+    if (At==Map.RaidTarget && At!=INDEX_NONE) return Raid;
+    switch(At)
+    {
+    case FMap::AegisNorth: return Bypass;
+    case FMap::Blockade: return Aegis;
+    case FMap::Vega: return Vega;
+    case FMap::Helix: return Helix;
+    case FMap::Home: return Rearm;
+    case FMap::Shipyard: return Yard;
+    case FMap::Flagship: return Krell;
+    case FMap::NorthFort: case FMap::SouthFort: return Gate;
+    case FMap::Omega: return Final;
+    default: return Calls[23];
+    }
 }
 
 FString FOVCampaign::CurrentGoal() const
@@ -52,11 +78,10 @@ FString FOVCampaign::CurrentGoal() const
     if (bWon) return TEXT("작전 승리");
     if (bLost) return TEXT("작전 실패");
     if (Mode==TEXT("ScenarioAegisBreach")) return Chapter==9 ? TEXT("아이기스 합금 광맥 S3-C 점령") : TEXT("S3-G1 봉쇄 요새 파괴");
-    if (Mode==TEXT("ScenarioOmegaFinale")) return TEXT("오메가 중앙 코어 파괴");
-    if (Chapter==9 && Combat.bActive) return TEXT("배치된 적 전력 격파");
-    if (Chapter==9 && !bStandalone && !Map.bFinalUnlocked)
+    if (Chapter==9 && !bStandalone && GoalSector()==FOVCampaignMap::Home && !Map.bFinalUnlocked)
     {
         if (Map.Sites[FOVCampaignMap::Blockade].bHostile) return TEXT("제3막   아이기스 직항로 개방");
+        if (Map.CoreTier<3) return TEXT("제4막   코어 III로 승격");
         if (Map.CoreTier<4) return TEXT("제4막   코어 IV로 승격");
         if (!Industry.HasCapitalYard()) return TEXT("제4막   초대형 조선소 건설");
         return TEXT("제4막   초대형 접안 모듈 건설");
@@ -97,4 +122,11 @@ FString FOVCampaign::Status() const
     if (Primary()==TEXT("Industry")) return Industry.Status();
     if (Map.InTransit()) return FString::Printf(TEXT("%s 진입까지 %.0f초"),*FOVCampaignMap::Title(Map.TransitTo),FMath::CeilToFloat(Map.Remaining));
     return FOVCampaignMap::Title(Map.FleetSector);
+}
+
+int32 FOVCampaign::GoalSector() const
+{
+    if (Map.StoppedAtGate()) return Map.FleetSector;
+    if (Mode==TEXT("ScenarioAegisBreach")) return Map.Sites[FOVCampaignMap::Blockade].bHostile ? FOVCampaignMap::Blockade : 17;
+    return Chapter==9 ? Map.FrontGoal() : FOVCampaignMap::Goal(Chapter,Objective);
 }

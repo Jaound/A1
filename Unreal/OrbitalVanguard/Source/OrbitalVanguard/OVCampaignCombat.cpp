@@ -230,6 +230,24 @@ bool FOVCampaignCombat::Deploy(AOVController& PC)
     int32 Assault = 0;
     for (AOVShip* Ship : PC.Ships)
     {
+        // SCN-05 keeps a single roster. The reserve wing remains docked until its own
+        // jump, and both surviving formations join the assault once the gates fall.
+        const auto& Front = PC.Campaign->Map;
+        if (bOmega && !Front.Pincer() && OVCampaignTactics::Alive(Ship) && Ship->bFriendly &&
+            !Ship->IsHidden() && !Ship->bUnderBaseControl && !PC.Combat->IsDeparted(Ship))
+        {
+            const FName Type=Ship->HullDefinitionId;
+            const bool bSouth=Type=="carrier" || Type=="battlecarrier" || Type=="vector" || Type=="assault";
+            if (bSouth!=Front.bSouthWing)
+            {
+                for (auto& State : PC.Combat->Ships)
+                    if (State.Ship==Ship) State.bDeparted=true;
+                Parked.Add(Ship);
+                Ship->SetActorHiddenInGame(true);
+                Ship->SetActorEnableCollision(false);
+                continue;
+            }
+        }
         if (OVCampaignTactics::Alive(Ship) && Ship->bFriendly && !PC.Combat->IsDeparted(Ship) &&
             (Ship->HullDefinitionId == TEXT("mining") || Ship->HullDefinitionId == TEXT("transport") || Ship->bUnderBaseControl ||
                 (bHole && !Ship->Systems->CanMove())))
@@ -254,7 +272,7 @@ bool FOVCampaignCombat::Deploy(AOVController& PC)
         if (Stage == 1) continue;
         const double Lane = (Index % 5 - 2) * 26000;
         FVector Point(-14500 - (Index / 5) * 31000, Lane, (Index % 3 - 1) * 10000);
-        if (Stage == 6 || (Stage == 9 && (Sector == 13 || Sector == 34 || Sector >= 38)))
+        if (Stage == 6 || (Stage == 9 && (Sector == 13 || Sector == 34 || Sector == FOVCampaignMap::Shipyard || Sector >= 38)))
         {
             // Each hull starts at two kilometres, including the rear rank.
             const double Angle = (Index % 9 - 4) * .16;
@@ -343,11 +361,20 @@ bool FOVCampaignCombat::SpawnWave(AOVController& PC)
     if (Stage == 7)
     {
         Flagship = Enemy(bStandalone ? TEXT("dreadnought") : TEXT("battleship"),2900,250);
-        // The guided action approaches from the south. The wing can make a
-        // direct pass over the flagship before reaching the escort screen.
-        AirDefense = Enemy(TEXT("air_defense"),2650,bStandalone ? 520 : 1000,80);
-        if (!Flagship.IsValid() || !AirDefense.IsValid() || !Enemy(TEXT("bastion"),2600,bStandalone ? -180 : 1750,-40) ||
-            !Enemy(bStandalone ? TEXT("vector") : TEXT("corvette"),2550,bStandalone ? 50 : 1450,160)) return false;
+        // The escorts screen the northern exit. The southern arc offers a
+        // flank against the experimental ship, while the north remains contested.
+        AirDefense = Enemy(TEXT("air_defense"),2650,bStandalone ? 540 : 1000,80);
+        if (!Flagship.IsValid() || !AirDefense.IsValid() || !Enemy(TEXT("bastion"),2600,bStandalone ? 950 : 1750,-40) ||
+            !Enemy(bStandalone ? TEXT("vector") : TEXT("corvette"),2550,bStandalone ? 680 : 1450,160)) return false;
+        if (bStandalone)
+        {
+            // SCN-04 starts mid-transit with the field partially drained. Only
+            // current charge changes. Recovery, max HP and all eight PD mounts
+            // are the regular hull's, and the hull can be lost to friendly fire.
+            constexpr float TransitShieldFraction = .20f;
+            Flagship->Systems->Shield = Flagship->Systems->MaxShield * TransitShieldFraction;
+            Flagship->SetAutomation(false,false);
+        }
         Flagship->ShipName = TEXT("크렐 기함");
         Flagship->Systems->CaptureHullFloor = bStandalone ? 0 : .15f;
         for (int32 Index = 0; Index < 8; ++Index)
@@ -364,15 +391,39 @@ bool FOVCampaignCombat::SpawnWave(AOVController& PC)
         SetFortress(PC,Enemy(bFinal ? TEXT("dreadnought") : TEXT("bastion"),0,0),bFinal);
         Shields = bFinal ? 3 : 1;
         if (!Fortress.IsValid()) return false;
+        const auto& Front=PC.Campaign->Map;
         if (bFinal)
-            return Enemy(TEXT("battleship"),-450,220) && Enemy(TEXT("air_defense"),-240,-320) &&
-                Enemy(TEXT("bastion"),-540,-105,120);
+        {
+            if (!Front.Pincer() && !Front.bFlagshipDown && !Enemy(TEXT("battleship"),-450,220)) return false;
+            if (Front.Sites[FOVCampaignMap::Shipyard].bHostile && !Enemy(TEXT("bastion"),-540,-105,120)) return false;
+            return Enemy(TEXT("air_defense"),-240,-320)!=nullptr;
+        }
+        if (Stage==9 && Sector==FOVCampaignMap::Blockade && Front.bFlanked) return true;
+        if (Stage==9 && Sector>=FOVCampaignMap::NorthFort)
+        {
+            if (!Front.bJointAdvance && !Front.GateOpen() && !Enemy(TEXT("vector"),-880,50)) return false;
+            return Enemy(TEXT("frigate"),-920,-290)!=nullptr;
+        }
         if (Stage == 6 && PC.Campaign->Map.bAegisChallenge && PC.Campaign->Map.bFlanked)
         {
             PC.Campaign->Message = TEXT("우회 작전 성공 · 봉쇄 함대의 보급로가 끊겨 경비대가 이탈했습니다.");
             return true;
         }
         return Enemy(TEXT("corvette"),-1250,220) && Enemy(TEXT("corvette"),-1250,-220);
+    }
+    if (Stage==9 && Sector==FOVCampaignMap::Flagship && !PC.Campaign->Map.bFlagshipDown)
+    {
+        Flagship=Enemy(TEXT("dreadnought"),1150,0);
+        if (!Flagship.IsValid()) return false;
+        Flagship->ShipName=TEXT("크렐 기함 · 철혈의 창");
+        return PC.Campaign->Map.IndustryDown() || Enemy(TEXT("air_defense"),890,-160)!=nullptr;
+    }
+    if (Stage==9 && Sector==FOVCampaignMap::Shipyard && PC.Campaign->Map.Sites[Sector].bHostile)
+    {
+        SetFortress(PC,Enemy(TEXT("bastion"),0,0),false);
+        if (!Fortress.IsValid()) return false;
+        Fortress->ShipName=TEXT("오메가 외곽 조선소");
+        return Enemy(TEXT("vector"),-820,140)!=nullptr;
     }
     const double X = bHole ? 2800 : 780;
     if (Sector >= FOVCampaignMap::Vega && !Enemy(TEXT("bastion"),X + 250,25,50)) return false;
@@ -448,7 +499,15 @@ void FOVCampaignCombat::End(AOVController& PC)
     PC.Combat->Attacks.Reset();
     PC.Carrier->Bolts.Reset();
     for (auto& State : PC.Combat->Ships)
-        if (Parked.Contains(State.Ship.Get())) State.bDeparted = false;
+        if (Parked.Contains(State.Ship.Get()))
+        {
+            State.bDeparted = false;
+            if (bOmega && IsValid(State.Ship.Get()) && !State.Ship->bUnderBaseControl && !State.Ship->HangarHost.IsValid())
+            {
+                State.Ship->SetActorHiddenInGame(false);
+                State.Ship->SetActorEnableCollision(true);
+            }
+        }
     Parked.Reset();
     for (int32 I = PC.Ships.Num()-1; I >= 0; --I)
     {

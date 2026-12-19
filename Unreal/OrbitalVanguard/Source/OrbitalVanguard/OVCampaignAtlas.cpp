@@ -25,24 +25,7 @@ static const int32 Hubs[]={0,6,15,20,27,34};
 
 static int32 Priority(const FOVCampaign& State)
 {
-    const FMap& Map=State.Map;
-    if (Map.StoppedAtGate()) return Map.FleetSector;
-    if (Map.RaidTarget!=INDEX_NONE) return Map.RaidTarget;
-    if (State.Mode=="ScenarioAegisBreach") return Map.Sites[FMap::Blockade].bHostile ? FMap::Blockade : 17;
-    if (State.Chapter>=9)
-    {
-        const int32 Focus=Map.Directive==FMap::EDirective::Offensive ? FMap::Helix : FMap::Vega;
-        if (!Map.bFinalUnlocked)
-        {
-            if (Map.Sites[FMap::Blockade].bHostile) return FMap::Blockade;
-            if (Map.CoreTier<4 && Map.Stock.Z<800 && Map.Sites[FMap::Vega].Post!=FMap::EPost::Mine &&
-                Map.Sites[FMap::Helix].Post!=FMap::EPost::Mine) return Focus;
-            return FMap::Home;
-        }
-        if (Map.Sites[38].bHostile && Map.Sites[39].bHostile) return Focus==FMap::Helix ? 39 : 38;
-        return FMap::Omega;
-    }
-    return FMap::Goal(State.Chapter,State.Objective);
+    return State.GoalSector();
 }
 
 static FName Select(int32 Sector)
@@ -138,6 +121,7 @@ void SOVCampaignAtlas::Execute(FName Command)
         Viewing=FMap::Locations[At].System;
         PC->CampaignAction(Select(At));
     };
+    if (Command=="Orders") { bOrders=!bOrders; return; }
     if (Command=="Overview") Viewing=INDEX_NONE;
     else if (Command=="Locate") Focus(Map.FleetSector);
     else if (Command=="Focus") Focus(Priority(State));
@@ -149,8 +133,14 @@ void SOVCampaignAtlas::Execute(FName Command)
     }
     else
     {
-        PC->CampaignAction(Command);
-        if (Command=="MapBreakthrough" || Command=="MapLogistics" || Command=="MapOffensive") Viewing=INDEX_NONE;
+        const bool bAccepted=PC->CampaignAction(Command);
+        if (bAccepted && (Command=="MapHunt" || Command=="MapSiege" || Command=="MapNorthWing" ||
+            Command=="MapSouthWing" || Command=="MapPincer" || Command=="MapBreakthrough" ||
+            Command=="MapOffensive" || Command=="MapLogistics"))
+        {
+            bOrders=false;
+            Viewing=INDEX_NONE;
+        }
         if (Command.ToString().StartsWith(TEXT("MapUpgrade"))) return;
     }
     bUpgrades=false;
@@ -384,6 +374,7 @@ int32 SOVCampaignAtlas::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlat
     Button(W-144,17,123,"MapClose",TEXT("전술 화면  M"),true);
     if (!Overview) Button(24,85,118,"Overview",TEXT("은하 전역도"));
     else Pen.Text({27,101},TEXT("06  SYSTEMS    /    10  LANES"),10,Dim,ERole::Logo);
+    if (Stage==9 && !State.bStandalone && !M.StoppedAtGate()) Button(Dock-388,85,123,"Orders",bOrders?TEXT("구역 정보"):TEXT("작전 변경"),bOrders);
     Button(Dock-251,85,104,"Locate",TEXT("함대 위치"));
     Button(Dock-140,85,119,"Focus",TEXT("목표 위치"),true);
     Pen.Text({26,H-67},TEXT("CURRENT   /   작전 목표"),10,Gold,ERole::Heading);
@@ -422,7 +413,13 @@ int32 SOVCampaignAtlas::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlat
         Enemy ? TEXT("철혈 방어선") : !Known ? TEXT("미정찰") : TEXT("미점령");
     Pen.Text({R,224},Owner,13,Enemy?Red:Site.Post!=FMap::EPost::None || At==0 ? Teal : Paper,ERole::Heading);
     if (Site.bBeacon) Pen.Text({R+221,224},TEXT("비콘 가동"),10,Teal);
-    if (Peer!=INDEX_NONE)
+    if (At==M.RaidTarget && At!=FMap::Home)
+    {
+        const int32 Defense=M.DefenseAt(At);
+        Pen.Text({R,251},FString::Printf(TEXT("포대 방어력  %d / %d   ·   %s"),Defense,M.RaidStrength(),
+            Defense>=M.RaidStrength()?TEXT("자동 방어 가능"):TEXT("함대 지원 필요")),11,Defense>=M.RaidStrength()?Teal:Red);
+    }
+    else if (Peer!=INDEX_NONE)
     {
         const bool Seen=M.Sites[Peer].bSeen;
         Pen.Text({R,251},FString::Printf(TEXT("FTL   →   %s   /   %s"),*FMap::Title(Peer),
@@ -441,7 +438,13 @@ int32 SOVCampaignAtlas::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlat
     const bool bChallenge=State.Mode=="ScenarioAegisBreach";
     const bool bFort=Site.Post==FMap::EPost::Fort;
     const bool bOpen=Stage>=8;
-    if (M.StoppedAtGate())
+    if (Stage==9 && State.Combat.bActive)
+    {
+        Pen.Text({R,302},TEXT("함대 교전 중"),17,Red,ERole::Heading);
+        Pen.Text({R,341},State.Status(),11,Paper,ERole::Body,306);
+        Button(R,381,306,"MapClose",TEXT("전술 화면으로 복귀"),true,43);
+    }
+    else if (M.StoppedAtGate())
     {
         Pen.Text({R,301},TEXT("FTL 강제 차단"),18,Red,ERole::Heading);
         Pen.Text({R,341},TEXT("적 요새에서 2,000 m 외곽에 정지했습니다."),11,Paper,ERole::Body,304);
@@ -454,28 +457,57 @@ int32 SOVCampaignAtlas::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlat
             if (M.bDirector && bLocal) Button(R,449,306,"MapAttack",TEXT("요새 돌파"),true,40,Red);
         }
     }
-    else if (Stage==8 && State.Objective==1 && !M.bDirectiveChosen)
+    else if ((Stage==8 && State.Objective==1 && !M.bDirectiveChosen) ||
+             (Stage==9 && !State.bStandalone && bOrders))
     {
-        Pen.Text({R,292},TEXT("첫 작전 방향을 선택하세요"),14,Gold,ERole::Heading);
+        Pen.Text({R,292},Stage==8 ? TEXT("첫 작전 방향을 선택하세요") : TEXT("작전 방면과 승리 목표"),14,Gold,ERole::Heading);
         Button(R,319,306,"MapBreakthrough",TEXT("아이기스   /   봉쇄선 해방"),true,41);
         Button(R,370,306,"MapLogistics",TEXT("베가   /   최고급 광맥 선점"),true,41);
         Button(R,421,306,"MapOffensive",TEXT("헬릭스   /   대각 침투"),true,41);
-        Pen.Text({R,492},TEXT("작전을 지정하면 철혈 함대가 움직입니다."),11,Dim,ERole::Body,306);
+        if (Stage==9 && M.bGuided)
+        {
+            Pen.Text({R,493},TEXT("최종 작전    /    변경해도 확보한 구역은 유지"),11,Dim,ERole::Body,306);
+            Button(R,515,149,"MapSiege",TEXT("성채 함락"),!M.bHunt);
+            Button(R+157,515,149,"MapHunt",TEXT("항복 유도"),M.bHunt);
+            Pen.Text({R,578},TEXT("항복 조건   /   크렐 기함과 생산 거점 3곳 제압"),11,Paper,ERole::Body,306);
+            Pen.Text({R,606},FString::Printf(TEXT("베가 %s    헬릭스 %s    조선소 %s    기함 %s"),
+                M.Sites[FMap::Vega].bHostile?TEXT("–"):TEXT("완료"), M.Sites[FMap::Helix].bHostile?TEXT("–"):TEXT("완료"),
+                M.Sites[FMap::Shipyard].bHostile?TEXT("–"):TEXT("완료"), M.bFlagshipDown?TEXT("완료"):TEXT("–")),10,Teal,ERole::Body,306);
+        }
+        else Pen.Text({R,492},Stage==8?TEXT("작전을 지정하면 철혈 함대가 움직입니다."):TEXT("자유 전역은 오메가 코어 파괴 시 승리합니다."),11,Dim,ERole::Body,306);
     }
     else
     {
         if (M.InTransit())
         {
-            if (!M.bRetreating && M.TransitTo!=M.Destination) Button(R,276,306,"MapStop",TEXT("다음 구역에서 정지"));
+            if (!M.bRetreating && !M.bJointAdvance && M.TransitTo!=M.Destination) Button(R,276,306,"MapStop",TEXT("다음 구역에서 정지"));
             else Pen.Text({R,291},State.Status(),12,Teal,ERole::Heading,305);
         }
         else if (bLocked) Pen.Text({R,291},TEXT("작전 진행 후 항로가 열립니다."),11,Dim);
+        else if (Stage==9 && At>=FMap::Omega && !M.bFinalUnlocked)
+            Pen.Text({R,291},TEXT("봉쇄 해제 · 코어 IV · 초대형 조선소와 도크 필요"),11,Gold,ERole::Body,306);
         else if (bLocal && (Enemy || M.RaidTarget==At) && M.bDirector)
-            Button(R,276,306,"MapAttack",At==FMap::Omega && !M.bFinalUnlocked ? TEXT("총공세 잠김   /   조건 확인") : TEXT("전술 교전 개시"),true,35,Red);
+            Button(R,276,306,"MapAttack",TEXT("전술 교전 개시"),true,35,Red);
         else if (bLocal) Pen.Text({R,291},TEXT("함대 주둔 중"),12,Teal,ERole::Heading);
         else if (ETA>0) Button(R,276,306,"MapGo",FString::Printf(TEXT("함대 이동   /   %d구간   %.0f초"),Hops.Num(),ETA),true,35);
         else Pen.Text({R,291},TEXT("진입로 봉쇄 · 인접 요새를 먼저 제압하세요."),11,Red,ERole::Body,304);
-        if (At==FMap::Omega && !M.bFinalUnlocked)
+        if (M.bTwoWings)
+        {
+            Pen.Text({R,354},M.bSouthWing?TEXT("남익   /   헬릭스 항공전대"):TEXT("북익   /   베가 전함전대"),14,Gold,ERole::Heading,306);
+            Pen.Text({R,387},FString::Printf(TEXT("북서 요새  %s    /    남서 요새  %s"),
+                M.Sites[FMap::NorthFort].bHostile?TEXT("봉쇄"):TEXT("돌파"),
+                M.Sites[FMap::SouthFort].bHostile?TEXT("봉쇄"):TEXT("돌파")),11,Paper,ERole::Body,303);
+            if (!M.InTransit() && !M.Pincer())
+            {
+                Button(R,411,149,"MapNorthWing",TEXT("북익 지휘"),!M.bSouthWing);
+                Button(R+157,411,149,"MapSouthWing",TEXT("남익 지휘"),M.bSouthWing);
+                if (!M.GateOpen()) Button(R,458,306,"MapPincer",TEXT("양익 동시 도약   /   증원 분산"),true,42);
+            }
+            Pen.Text({R,538},M.Pincer()?TEXT("양익 합류 완료 · 중앙 성채로 이동하세요."):
+                TEXT("한쪽 돌파로 진입 가능 · 양쪽 돌파 시 합류"),11,Dim,ERole::Body,303);
+            Pen.Text({R,566},TEXT("두 초대형함을 모두 잃으면 작전 실패"),11,Red,ERole::Body,305);
+        }
+        else if (At>=FMap::Omega && !M.bFinalUnlocked)
         {
             Pen.Text({R,350},TEXT("아이기스 봉쇄를 해제한 뒤 코어 IV와"),11,Gold);
             Pen.Text({R,375},TEXT("초대형 조선소·접안 모듈을 완성하세요."),11,Gold);
@@ -552,7 +584,7 @@ int32 SOVCampaignAtlas::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlat
             Pen.Text({R,H-108},TEXT("작전 시한까지"),11,Dim);
             Pen.Text({R,H-74},FString::Printf(TEXT("%02d:%02d"),Left/60,Left%60),19,Left<120?Red:Gold,ERole::Numeric);
         }
-        if (Stage>=4 && !bChallenge)
+        if (Stage>=4 && !bChallenge && !M.bTwoWings)
         {
             Pen.Text({R,H-154},TEXT("수송 방침"),11,Stage==4 && State.Objective==2 ? Gold : Dim,ERole::Heading);
             Button(R,H-135,96,"MapHold",TEXT("대기"),M.Policy==FMap::EConvoy::Hold);

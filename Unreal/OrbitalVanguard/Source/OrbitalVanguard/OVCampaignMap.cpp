@@ -55,7 +55,7 @@ const FOVCampaignMap::FLane FOVCampaignMap::Lanes[10] = {
 FOVCampaignMap::FOVCampaignMap()
 {
     for (int32 I=0; I<6; ++I) Sites[I].bSeen=true;
-    for (int32 I : {Blockade,Vega,Helix,Omega,35,38,39}) Sites[I].bHostile=true;
+    for (int32 I : {Blockade,Vega,Helix,Omega,Shipyard,Flagship,NorthFort,SouthFort}) Sites[I].bHostile=true;
 }
 
 int32 FOVCampaignMap::GatePeer(int32 Sector)
@@ -213,12 +213,12 @@ void FOVCampaignMap::Arrive(int32 Chapter)
     Remaining=LegSeconds=0;
     Sites[FleetSector].bSeen=true;
     bCygnusJump|=From==North && FleetSector==Cygnus;
-    if (bAegisChallenge && From==Bypass && FleetSector==AegisNorth)
+    if ((bAegisChallenge || (Chapter==9 && bDirector && Sites[Blockade].bHostile)) && From==Bypass && FleetSector==AegisNorth)
     {
         bFlanked=true;
         SelectedSector=Blockade;
         Notice=TEXT("철혈 증원 차단 · 서부 봉쇄선으로 진입하세요.");
-        return;
+        if (bAegisChallenge || FleetSector==To) return;
     }
     if (bRetreating)
     {
@@ -227,6 +227,12 @@ void FOVCampaignMap::Arrive(int32 Chapter)
         ReturnGate=INDEX_NONE;
         Notice=TEXT("후퇴 완료 · 우회할 관문에 정찰 비콘을 띄우세요.");
         return;
+    }
+    if (bTwoWings && bJointAdvance && FleetSector==WingGate())
+    {
+        // Both wings have completed the same 30 s approach and 35 s jump.
+        ReserveSector=bSouthWing ? NorthFort : SouthFort;
+        Sites[ReserveSector].bSeen=true;
     }
     if (Sites[FleetSector].bHostile)
     {
@@ -251,13 +257,19 @@ float FOVCampaignMap::ShuttlePeriod(int32 At) const
     if (At<=0 || At>=Sectors) return 0;
     // The shuttle has its own standard speed. Inter-system loads require round trips.
     constexpr int32 Jumps[]={0,1,1,2,2,3};
-    return 45.f+Jumps[Locations[At].System]*70.f;
+    const int32 System=Locations[At].System;
+    const bool bDirect=!Sites[Blockade].bHostile;
+    // Until liberation, an Aegis convoy must go around via Cygnus.
+    const int32 Extra=(System==2 && !bDirect) ? 1 : 0;
+    const float RoundTrip=45.f+(Jumps[System]+Extra)*70.f;
+    return System>=3 && bDirect && !Sites[Helix].bHostile ? RoundTrip*.75f : RoundTrip;
 }
 
 FVector FOVCampaignMap::Cargo(int32 At) const
 {
     if (At<=0 || At>=Sectors) return FVector::ZeroVector;
     const int32 System=Locations[At].System;
+    if (At==Vega || At==Helix) return FVector(1150,450,At==Vega ? 200 : 160);
     if (System>=3) return FVector(960,360,80);
     if (System>=1) return FVector(760,320,12);
     return At==Belt ? FVector(480,200,0) : FVector(240,60,0);
@@ -328,6 +340,43 @@ bool FOVCampaignMap::Action(FName Command, int32 Chapter)
     const int32 At=SelectedSector;
     FSite& Site=Sites[At];
     if (BattleSector!=INDEX_NONE) return Reject(TEXT("교전 중입니다. 전술 화면에서 전투를 끝내세요."));
+    if (Chapter==9 && !StoppedAtGate() && !InTransit())
+    {
+        if (Command=="MapHunt" || Command=="MapSiege")
+        {
+            if (!bGuided) return Reject(TEXT("자유 전역의 목표는 오메가 본기지 파괴입니다."));
+            bHunt=Command=="MapHunt";
+            SelectedSector=FrontGoal();
+            Notice=bHunt ? TEXT("항복 유도 · 양대 생산 거점, 외곽 조선소, 크렐 기함을 제압하세요.") :
+                TEXT("본거지 강습 · 관문을 돌파해 중앙 코어를 파괴하세요.");
+            return true;
+        }
+        if (bTwoWings && (Command=="MapNorthWing" || Command=="MapSouthWing" || Command=="MapPincer"))
+        {
+            const bool bSouth=Command=="MapSouthWing";
+            if (Command=="MapPincer")
+            {
+                if (GateOpen() || bJointAdvance || FleetSector!=(bSouthWing ? HelixStaging : VegaStaging) ||
+                    ReserveSector!=(bSouthWing ? VegaStaging : HelixStaging))
+                    return Reject(TEXT("양쪽 전진 기지에 집결한 상태에서 협공을 시작하세요."));
+                bJointAdvance=true;
+            }
+            if (bSouth!=bSouthWing)
+            {
+                Swap(FleetSector,ReserveSector);
+                bSouthWing=bSouth;
+            }
+            SelectedSector=FrontGoal();
+            if (Command=="MapPincer")
+            {
+                if (Travel(SelectedSector,Chapter)) return true;
+                bJointAdvance=false;
+                return false;
+            }
+            Notice=bSouthWing ? TEXT("남익 지휘 · 헬릭스 항공전대") : TEXT("북익 지휘 · 베가 전함전대");
+            return true;
+        }
+    }
     if (Command=="MapConfirm" && StoppedAtGate())
     {
         bAcknowledged=true;
@@ -336,13 +385,16 @@ bool FOVCampaignMap::Action(FName Command, int32 Chapter)
     }
     if (Command=="MapRetreat" && StoppedAtGate() && bAcknowledged)
     {
+        bJointAdvance=false;
         TransitTo=Destination=ReturnGate;
         bRetreating=true;
         LegSeconds=Remaining=bAegisChallenge?30.f:35.f;
         Notice=TEXT("긴급 후퇴 충전 · 일시정지를 풀면 시간이 흐릅니다.");
         return true;
     }
-    if (Command=="MapAttack" && At==Omega && !bFinalUnlocked)
+    if ((Command=="MapAttack" || Command=="MapGo") && At>=Omega && At<NorthFort && !GateOpen())
+        return Reject(TEXT("오메가 북서 또는 남서 요새를 먼저 격파하세요."));
+    if ((Command=="MapAttack" || Command=="MapGo") && At>=Omega && !bFinalUnlocked)
         return Reject(TEXT("아이기스 봉쇄를 해제한 뒤 코어 IV와 초대형 조선소·접안 모듈을 완성하세요."));
     if (Command=="MapAttack" && bDirector && !InTransit() && FleetSector==At &&
         (Site.bHostile || At==RaidTarget) && (!StoppedAtGate() || bAcknowledged))
@@ -361,26 +413,29 @@ bool FOVCampaignMap::Action(FName Command, int32 Chapter)
     if (Command=="MapGo")
     {
         if (InTransit()) return Reject(TEXT("현재 구간을 통과한 뒤 항로를 변경하세요."));
+        if (bTwoWings && !Pincer() && At!=WingGate() && At!=(bSouthWing ? HelixStaging : VegaStaging) &&
+            !(At>=Omega && At<NorthFort && !Sites[WingGate()].bHostile))
+            return Reject(TEXT("해당 방면의 전대를 선택하고 담당 관문으로 진입하세요."));
         if (!Accessible(At,Chapter) && !(bAegisChallenge && At==AegisNorth)) return Reject(TEXT("이 구역은 아직 개방되지 않았습니다."));
         return Travel(At,Chapter);
     }
-    if (Command=="MapStop" && InTransit() && !bRetreating)
+    if (Command=="MapStop" && InTransit() && !bRetreating && !bJointAdvance)
     {
         Destination=TransitTo;
         Notice=TEXT("다음 구역에 도착하면 항해를 마칩니다.");
         return true;
     }
-    if (Chapter>=8 && (Command=="MapBreakthrough" || Command=="MapLogistics" || Command=="MapOffensive"))
+    if (!bTwoWings && Chapter>=8 && (Command=="MapBreakthrough" || Command=="MapLogistics" || Command=="MapOffensive"))
     {
         Directive=Command=="MapBreakthrough" ? EDirective::Breakthrough :
                   Command=="MapLogistics" ? EDirective::Logistics : EDirective::Offensive;
-        SelectedSector=Directive==EDirective::Breakthrough ? Blockade : Directive==EDirective::Logistics ? Vega : Helix;
         bDirector=true;
         RefreshObjectives();
+        SelectedSector=FrontGoal();
         Notice=Title(SelectedSector)+TEXT(" 작전 개시 · 철혈 함대의 반격에 대비하세요.");
         return true;
     }
-    if (Chapter>=4 && (Command=="MapHold" || Command=="MapClear" || Command=="MapEscort"))
+    if (!bTwoWings && Chapter>=4 && (Command=="MapHold" || Command=="MapClear" || Command=="MapEscort"))
     {
         Policy=Command=="MapHold" ? EConvoy::Hold : Command=="MapClear" ? EConvoy::Clear : EConvoy::Escort;
         RefreshObjectives();
@@ -473,9 +528,27 @@ bool FOVCampaignMap::Action(FName Command, int32 Chapter)
     return true;
 }
 
+int32 FOVCampaignMap::DefenseAt(int32 Sector) const
+{
+    if (Sector<=Home || Sector>=Sectors) return 0;
+    int32 Defense=0;
+    for (int32 I=1; I<Sectors; ++I)
+    {
+        const FSite& Battery=Sites[I];
+        if (Battery.Post!=EPost::Fort || (I!=Sector && !Linked(I,Sector))) continue;
+        for (int32 Slot=0; Slot<8; ++Slot)
+        {
+            const EModule Gun=Battery.Modules[Slot];
+            if (Gun!=EModule::Dock && Gun!=EModule::Interdictor && Gun!=EModule::Empty)
+                Defense+=Battery.Marks[Slot];
+        }
+    }
+    return Defense;
+}
+
 void FOVCampaignMap::AdvanceDirector(float Seconds)
 {
-    if (!bDirector || StoppedAtGate() || BattleSector!=INDEX_NONE || bRetreating) return;
+    if (!bDirector || bTwoWings || StoppedAtGate() || BattleSector!=INDEX_NONE || bRetreating) return;
     RaidSeconds-=Seconds;
     if (RaidSeconds>0) return;
     if (RaidTarget==INDEX_NONE)
@@ -483,8 +556,8 @@ void FOVCampaignMap::AdvanceDirector(float Seconds)
         int32 LowestDefense=MAX_int32;
         for (int32 I=1; I<Sectors; ++I)
         {
-            if (Sites[I].Post==EPost::None) continue;
-            const int32 Defense=Sites[I].Guns()*3+(I==FleetSector ? 2 : 0);
+            if (Sites[I].Post==EPost::None || Sites[I].bHostile) continue;
+            const int32 Defense=DefenseAt(I)+(I==FleetSector ? 2 : 0);
             if (Defense<LowestDefense) { RaidTarget=I; LowestDefense=Defense; }
         }
         if (RaidTarget==INDEX_NONE) RaidTarget=Home;
@@ -492,26 +565,23 @@ void FOVCampaignMap::AdvanceDirector(float Seconds)
         RaidSeconds=120;
         bAutoPause=true;
         SelectedSector=RaidTarget;
-        Notice=Title(RaidTarget)+TEXT(" 습격 경보 · 120초 안에 함대를 파견하세요.");
-        if (Policy==EConvoy::Clear && !InTransit())
+        const bool bDefended=DefenseAt(RaidTarget)>=RaidStrength();
+        Notice=Title(RaidTarget)+(bDefended ? TEXT(" · 인접 포대로 방어 가능") : TEXT(" 습격 경보 · 120초 안에 함대를 파견하세요."));
+        if (!bDefended && Policy==EConvoy::Clear && !InTransit())
         {
             if (RaidTarget==FleetSector) BattleSector=RaidTarget;
             else Travel(RaidTarget,9);
         }
         return;
     }
-    if (RaidTarget==Home || (FleetSector==RaidTarget && !InTransit()))
+    if (RaidTarget==Home || (FleetSector==RaidTarget && !InTransit() && DefenseAt(RaidTarget)<RaidStrength()))
     {
         BattleSector=RaidTarget;
         Notice=Title(RaidTarget)+TEXT(" · 방어 함대와 교전");
         return;
     }
     FSite& Site=Sites[RaidTarget];
-    int32 Defense=0;
-    for (uint8 Rank : Site.Marks) Defense+=Rank;
-    for (int32 I=1; I<Sectors; ++I)
-        if (Linked(I,RaidTarget) && Sites[I].Post==EPost::Fort) Defense+=Sites[I].Guns();
-    if (Defense>=2+FMath::Min(4,RaidNumber/3)) Notice=Title(RaidTarget)+TEXT(" · 전초 포대가 습격을 격퇴했습니다.");
+    if (DefenseAt(RaidTarget)>=RaidStrength()) Notice=Title(RaidTarget)+TEXT(" · 전초 포대가 습격을 격퇴했습니다.");
     else
     {
         Site=FSite{};
@@ -535,7 +605,7 @@ void FOVCampaignMap::Advance(float GameSeconds, int32 Chapter)
         if (bAutoPause) { GameSeconds-=Time; Time=0; break; }
     }
     if (InTransit()) Remaining-=Time;
-    if (Chapter>=9) AdvanceDirector(GameSeconds);
+    if (Chapter>=9 && !bAutoPause) AdvanceDirector(GameSeconds);
     if (!bTransportReady) return;
     for (int32 I=1; I<Sectors; ++I)
     {
@@ -559,25 +629,47 @@ void FOVCampaignMap::ResolveBattle(bool bWon)
     if (BattleSector==INDEX_NONE) return;
     const int32 At=BattleSector;
     BattleSector=INDEX_NONE;
-    if (At==RaidTarget) { RaidTarget=INDEX_NONE; RaidSeconds=180; }
+    const bool bRaid=At==RaidTarget;
+    if (bRaid) { RaidTarget=INDEX_NONE; RaidSeconds=180; }
     if (bWon)
     {
         Sites[At].bHostile=false;
         if (FleetSector==At) ReturnGate=INDEX_NONE;
+        if (At==Flagship) bFlagshipDown=true;
         bVictory=At==Omega;
         Notice=bVictory ? TEXT("오메가 철혈 성채 함락 · 전역 승리") : Title(At)+TEXT(" · 방어선 격파");
     }
     else
     {
-        if (At==Home) bDefeat=true;
-        if (Sites[At].Post!=EPost::None) { Sites[At]=FSite{}; Sites[At].bSeen=true; }
-        FleetSector=Home;
+        if (At==Home && Owned()==0) bDefeat=true;
+        if (Sites[At].Post!=EPost::None)
+        {
+            const bool bHostile=Sites[At].bHostile;
+            Sites[At]=FSite{};
+            Sites[At].bSeen=true;
+            Sites[At].bHostile=bHostile;
+        }
+        FleetSector=bTwoWings ? (bSouthWing ? HelixStaging : VegaStaging) : Home;
         TransitTo=Destination=ReturnGate=INDEX_NONE;
         Remaining=LegSeconds=0;
         bRetreating=false;
-        Notice=TEXT("함대 패퇴 · 솔라리스로 복귀했습니다.");
+        Notice=bTwoWings ? TEXT("전대 패퇴 · 집결지로 복귀했습니다.") : TEXT("함대 패퇴 · 솔라리스로 복귀했습니다.");
+    }
+    if (bTwoWings && bJointAdvance && At==WingGate())
+    {
+        if (ReserveSector==(bSouthWing ? NorthFort : SouthFort) && Sites[ReserveSector].bHostile && !bSouthWing)
+        {
+            Swap(FleetSector,ReserveSector);
+            bSouthWing=true;
+            ReturnGate=33;
+            bAcknowledged=false;
+            Notice=TEXT("남익도 도약 완료 · 남서 요새 전투를 지휘하세요.");
+        }
+        else bJointAdvance=false;
     }
     RefreshObjectives();
+    CheckEnding();
+    SelectedSector=FrontGoal();
 }
 
 void FOVCampaignMap::Serialize(FArchive& Ar)
@@ -624,4 +716,83 @@ bool FOVCampaignMap::IsValid() const
                 (Site.Modules[M]!=EModule::Empty)!=(M<Site.Used())) return false;
     }
     return true;
+}
+
+void FOVCampaignMap::StartOmega()
+{
+    bTwoWings=true;
+    bDirector=true;
+    CoreTier=4;
+    FleetSector=VegaStaging;
+    ReserveSector=HelixStaging;
+    SelectedSector=NorthFort;
+    for (int32 I : {Blockade,Vega,Helix,VegaStaging,HelixStaging})
+    {
+        Sites[I].bHostile=false;
+        Sites[I].bSeen=true;
+    }
+    for (int32 I : {VegaStaging,HelixStaging})
+    {
+        Sites[I].Post=EPost::Fort;
+        Sites[I].Modules[0]=EModule::Dock;
+        Sites[I].Marks[0]=1;
+    }
+    for (int32 I : {NorthFort,SouthFort,Omega}) Sites[I].bSeen=true;
+    Notice=TEXT("북익과 남익이 집결했습니다. 공격 방향을 정하세요.");
+}
+
+// Kept at the end of the payload to read the first playtest's original archives.
+void FOVCampaignMap::SerializeFront(FArchive& Ar)
+{
+    if (Ar.IsLoading() && Ar.AtEnd())
+    {
+        // An old outpost in the corridor is preserved, but is not proof of defeating Krell.
+        Sites[Flagship].bHostile=true;
+        bFlagshipDown=false;
+        return;
+    }
+    uint32 Marker=0x534F4C32;
+    Ar << Marker << bSouthWing << bJointAdvance << ReserveSector << bFlagshipDown << bHunt;
+    if (Marker!=0x534F4C32 || ReserveSector<0 || ReserveSector>=Sectors ||
+        (bFlagshipDown && Sites[Flagship].bHostile) || (bJointAdvance && !bTwoWings))
+        Ar.SetError();
+}
+
+int32 FOVCampaignMap::FrontGoal() const
+{
+    if (StoppedAtGate() || BattleSector!=INDEX_NONE) return BattleSector!=INDEX_NONE ? BattleSector : FleetSector;
+    if (bTwoWings) return Sites[WingGate()].bHostile ? WingGate() : Omega;
+    if (RaidTarget!=INDEX_NONE) return RaidTarget;
+    if (Directive==EDirective::Logistics && Sites[Vega].bHostile) return Vega;
+    if (Directive==EDirective::Offensive && Sites[Helix].bHostile) return Helix;
+    if (Sites[Blockade].bHostile)
+        return Directive==EDirective::Breakthrough && !bFlanked && FleetSector!=Blockade ? AegisNorth : Blockade;
+    const int32 First=Directive==EDirective::Offensive ? Helix : Vega;
+    if (!bFinalUnlocked)
+    {
+        if (Sites[First].bHostile && Sites[First==Vega ? Helix : Vega].bHostile) return First;
+        for (int32 I : {First,First==Vega ? Helix : Vega})
+            if (!Sites[I].bHostile && (Sites[I].Post==EPost::None ||
+                (Sites[I].Post==EPost::Mine && !Sites[I].bShuttle))) return I;
+        return Home;
+    }
+    if (bHunt && Sites[Vega].bHostile) return Vega;
+    if (bHunt && Sites[Helix].bHostile) return Helix;
+    if (!GateOpen()) return First==Helix ? SouthFort : NorthFort;
+    // With only G2 open the rim leads through S6-C to Krell. S6-A is
+    // unreachable until that fleet falls or the northern gate is also taken.
+    if (bHunt && !bFlagshipDown && Sites[NorthFort].bHostile) return Flagship;
+    if (bHunt && Sites[Shipyard].bHostile) return Shipyard;
+    if (bHunt && !bFlagshipDown) return Flagship;
+    return Omega;
+}
+
+void FOVCampaignMap::CheckEnding()
+{
+    bAlternativeVictory=bGuided && bFinalUnlocked && GateOpen() && bFlagshipDown && IndustryDown() && Sites[Omega].bHostile;
+    if (bAlternativeVictory)
+    {
+        bVictory=true;
+        Notice=TEXT("기함과 전투 생산망 상실 · 철혈 함대가 항복했습니다.");
+    }
 }

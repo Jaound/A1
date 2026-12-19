@@ -7,6 +7,8 @@ struct FOVCampaignMap
     static constexpr int32 Systems = 6, Sectors = 40;
     static constexpr int32 Home = 0, Belt = 1, North = 4, South = 5, Cygnus = 9, Bypass = 10;
     static constexpr int32 Blockade = 13, AegisNorth = 14, Vega = 20, Helix = 27, Omega = 34;
+    static constexpr int32 VegaStaging = 25, HelixStaging = 32, Shipyard = 35, Flagship = 36;
+    static constexpr int32 NorthFort = 38, SouthFort = 39;
     static constexpr int32 SafeBoundaryMetres = 2000;
     enum class EPost : uint8 { None, Foundation, Mine, Fort };
     enum class EModule : uint8 { Empty, Interdictor, Rail, Flak, Beam, Missile, Lance, Dock };
@@ -65,6 +67,20 @@ struct FOVCampaignMap
     bool bAegisChallenge = false;
     bool bFlanked = false;
     bool bFinalUnlocked = true;
+    // Mode switches are derived by the owner, sector ownership stays in the existing save record.
+    bool bGuided = false, bTwoWings = false, bSouthWing = false, bJointAdvance = false;
+    bool bFlagshipDown = false, bAlternativeVictory = false, bHunt = false;
+    int32 ReserveSector = HelixStaging;
+    bool GateOpen() const { return !Sites[NorthFort].bHostile || !Sites[SouthFort].bHostile; }
+    bool Pincer() const { return !Sites[NorthFort].bHostile && !Sites[SouthFort].bHostile; }
+    bool IndustryDown() const { return !Sites[Vega].bHostile && !Sites[Helix].bHostile && !Sites[Shipyard].bHostile; }
+    int32 WingGate() const { return bSouthWing ? SouthFort : NorthFort; }
+    int32 FrontGoal() const;
+    int32 DefenseAt(int32 Sector) const;
+    int32 RaidStrength() const { return 2 + FMath::Min(4,RaidNumber/3); }
+    void StartOmega();
+    void SerializeFront(FArchive& Ar);
+    void CheckEnding();
     bool InTransit() const { return TransitTo != INDEX_NONE; }
     bool StoppedAtGate() const { return ReturnGate != INDEX_NONE && !bRetreating; }
     int32 Owned() const;

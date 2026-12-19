@@ -32,17 +32,19 @@ bool FOVCampaign::IsMode(FName Name)
 void FOVCampaign::SyncStock()
 {
     Map.bAegisChallenge=Mode==TEXT("ScenarioAegisBreach");
+    Map.bGuided=Mode==TEXT("CampaignGuided");
+    Map.bTwoWings=Mode==TEXT("ScenarioOmegaFinale");
     Map.Stock=Industry.Balance();
     Map.CoreTier=Industry.CoreTier();
-    if(Chapter==9 && !bStandalone && !Grants.Contains(TEXT("OmegaClearance")) &&
-       !Map.Sites[FOVCampaignMap::Blockade].bHostile && Map.CoreTier>=4 &&
-       Industry.HasCapitalYard() && Industry.HasCapitalDock())
+    const bool bReady=Chapter==9 && !bStandalone && !Map.Sites[FOVCampaignMap::Blockade].bHostile &&
+        Map.CoreTier>=4 && Industry.HasCapitalYard() && Industry.HasCapitalDock();
+    if(bReady && !Grants.Contains(TEXT("OmegaClearance")))
     {
         Grants.Add(TEXT("OmegaClearance"));
         Message=TEXT("초대형함 지원망 완성 · 오메가 최종 공세 승인");
         bCheckpoint=true;
     }
-    Map.bFinalUnlocked=bStandalone || Grants.Contains(TEXT("OmegaClearance"));
+    Map.bFinalUnlocked=bStandalone || bReady;
 }
 
 bool FOVCampaign::Begin(AOVController& PC,FName Name,const TArray<uint8>* Save)
@@ -56,13 +58,16 @@ bool FOVCampaign::Begin(AOVController& PC,FName Name,const TArray<uint8>* Save)
     if(Name==TEXT("ScenarioCygnusBoarding")) Chapter=7;
     if(Name==TEXT("ScenarioOmegaFinale")) Chapter=9;
     if(!Industry.Initialize(PC,Chapter!=1,Save!=nullptr)) return false;
+    Map.bTwoWings=Name==TEXT("ScenarioOmegaFinale");
     if(Save)
     {
         FMemoryReader Reader(*Save,true);
         Serialize(Reader,PC);
         if(Reader.IsError() || !Reader.AtEnd() || !Map.IsValid()) return false;
+        SyncStock();
         PC.bSimulationPaused=true;
         PC.UpdateCamera();
+        if(Chapter==9 && !Combat.bActive) ShowAtlas(PC,true);
         Message=TEXT("지휘 기록 복원 완료 · Space로 재개");
         LastTransmission=FPlatformTime::Seconds();
         return true;
@@ -78,17 +83,12 @@ bool FOVCampaign::Begin(AOVController& PC,FName Name,const TArray<uint8>* Save)
         }
         if(Chapter==6) Map.StartAegis();
         if(Chapter==7) Map.FleetSector=Singularity;
-        if(Name==TEXT("ScenarioOmegaFinale"))
-        {
-            Map.Sites[38].bHostile=false;
-            Map.FleetSector=38;
-            Map.BattleSector=FOVCampaignMap::Omega;
-        }
+        if(Map.bTwoWings) Map.StartOmega();
         PC.FrameEngagement();
     }
     SyncStock();
     Enter(PC);
-    if(Mode==TEXT("CampaignSandbox") || Chapter==6) ShowAtlas(PC,true);
+    if(Mode==TEXT("CampaignSandbox") || Chapter==6 || Map.bTwoWings) ShowAtlas(PC,true);
     return !Combat.bFailed;
 }
 
@@ -111,12 +111,13 @@ void FOVCampaign::Enter(AOVController& PC)
     {
         Industry.SetView(PC,false);
     }
-    if(Chapter!=9 || !Map.bDirectiveChosen) Map.SelectedSector=FOVCampaignMap::Goal(Chapter,Objective);
+    Map.SelectedSector=GoalSector();
     if(Map.SelectedSector<0 || Map.SelectedSector>=FOVCampaignMap::Sectors) Map.SelectedSector=Map.FleetSector;
     if(Chapter==9 && !bStandalone)
     {
         Map.bDirector=true;
-        if(!Map.bDirectiveChosen && !Map.bFinalUnlocked) Map.SelectedSector=FOVCampaignMap::Blockade;
+        SyncStock();
+        Map.SelectedSector=GoalSector();
     }
     UpdateScene(PC);
     bCheckpoint=true;
@@ -184,13 +185,18 @@ void FOVCampaign::Tick(AOVController& PC,float Seconds)
     }
     Combat.Step(PC,Seconds);
     const bool bBreach=Mode==TEXT("ScenarioAegisBreach");
-    if(!bStandalone && Chapter==9 && !Map.Sites[FOVCampaignMap::Blockade].bHostile && !Completed.Contains(TEXT("ActIII")))
+    if(bStandalone && (Combat.bFailed || (bBreach && PC.SimulationSeconds>=1800)))
     {
-        Completed.Add(TEXT("ActIII"));
-        bCheckpoint=true;
-        Message=TEXT("아이기스 직항로 복구 · 초대형함을 운용할 기반을 확보하세요.");
+        bLost=true;
+        if(Map.bTwoWings && Combat.bFailed && !Map.Pincer())
+        {
+            // An isolated wing can be lost without ending the operation.
+            for(AOVShip* Ship:PC.Ships)
+                if(IsValid(Ship) && Ship->bFriendly && Ship->Systems && Ship->Systems->CanAct() &&
+                   (Ship->HullDefinitionId=="dreadnought" || Ship->HullDefinitionId=="battlecarrier"))
+                { bLost=false; break; }
+        }
     }
-    if(bStandalone && (Combat.bFailed || (bBreach && PC.SimulationSeconds>=1800))) bLost=true;
     if(bBreach && !bLost)
     {
         if(Chapter==6 && Combat.bActive && Combat.Done(0))
@@ -204,11 +210,20 @@ void FOVCampaign::Tick(AOVController& PC,float Seconds)
         }
         bWon=Chapter==9 && Map.Sites[AegisMine].Post!=FOVCampaignMap::EPost::None;
     }
-    else if(Chapter==9 && Combat.bActive && (Combat.bFailed || Combat.Done(0)))
+    else if(!bLost && Chapter==9 && Combat.bActive && (Combat.bFailed || Combat.Done(0)))
     {
-        Map.ResolveBattle(!Combat.bFailed);
+        const bool bSuccess=!Combat.bFailed;
+        Map.ResolveBattle(bSuccess);
         Combat.End(PC);
-        bCheckpoint=!bLost;
+        if(!Map.bVictory && !Map.bDefeat)
+        {
+            Message=Map.Notice;
+            PC.bSimulationPaused=true;
+            ShowAtlas(PC,true);
+        }
+        bCheckpoint=bSuccess;
+        if(Map.bTwoWings && !bSuccess && !Map.StoppedAtGate() && !Map.Pincer())
+            Map.Action(Map.bSouthWing ? "MapNorthWing" : "MapSouthWing",Chapter);
     }
     else if(!bLost && !Combat.bFailed && Achieved())
     {
@@ -222,6 +237,17 @@ void FOVCampaign::Tick(AOVController& PC,float Seconds)
             else { ++Chapter; Objective=0; }
         }
         if(!bWon) Enter(PC);
+    }
+    if(Chapter==9 && !bStandalone)
+    {
+        if(!Map.Sites[FOVCampaignMap::Blockade].bHostile && !Completed.Contains(TEXT("ActIII")))
+        {
+            Completed.Add(TEXT("ActIII"));
+            bCheckpoint=true;
+            Message=TEXT("아이기스 직항로 복구 · 초대형함을 운용할 기반을 확보하세요.");
+        }
+        if(Map.bFinalUnlocked) Completed.Add(TEXT("ActIV"));
+        if(!Combat.bActive && !Map.bDefeat) Map.CheckEnding();
     }
     bLost|=Map.bDefeat;
     bWon|=Map.bVictory;
@@ -289,7 +315,13 @@ bool FOVCampaign::Action(AOVController& PC,FName Key)
         SyncStock();
         const FVector Before=Map.Stock;
         Map.bTransportReady=bStandalone || Industry.HasTransport(PC);
+        if(Combat.bActive && !Key.ToString().StartsWith(TEXT("MapSector")) && Chapter==9)
+        {
+            Map.Notice=TEXT("교전 중입니다. 전술 화면으로 복귀하세요.");
+            return false;
+        }
         if(!Map.Action(Key,Chapter)) return false;
+        if(Chapter==9 && Key==TEXT("MapAttack")) bCheckpoint=true;
         Industry.ApplyDelta(Map.Stock-Before);
         SyncStock();
         return true;
@@ -366,9 +398,11 @@ bool AOVController::CampaignAction(FName Command)
         return true;
     }
     if(FOVCampaign::IsMode(Command)) return StartPlayScenario(Command);
-    if(Command==TEXT("LoadActIII") || Command==TEXT("Resume") || Command==TEXT("Load") || Command==TEXT("ResumeBattle") || Command==TEXT("LoadBattle"))
+    if(Command==TEXT("LoadActIII") || Command==TEXT("LoadActIIISample") || Command==TEXT("Resume") || Command==TEXT("Load") || Command==TEXT("ResumeBattle") || Command==TEXT("LoadBattle"))
     {
-        const FString SlotName=Command==TEXT("LoadActIII") ? FString(TEXT("AutoSave_CampaignAct3_Start")) : FOVCampaign::Slot(Command==TEXT("Load") || Command==TEXT("LoadBattle"),Command.ToString().EndsWith(TEXT("Battle")));
+        const FString SlotName=Command==TEXT("LoadActIII") ? FString(TEXT("AutoSave_CampaignAct3_Start")) :
+            Command==TEXT("LoadActIIISample") ? FString(TEXT("OVSolarisAct3Sample")) :
+            FOVCampaign::Slot(Command==TEXT("Load") || Command==TEXT("LoadBattle"),Command.ToString().EndsWith(TEXT("Battle")));
         if(!FOVCampaign::Read(SlotName,PendingCampaignSave)) return false;
         FMemoryReader Check(PendingCampaignSave,true);
         FName Name;
@@ -387,5 +421,10 @@ FString AOVController::CampaignReport() const
     return FString::Printf(TEXT("%s|%d|%d|%d|%d|%d|%d|%d|%d|%d|%s|%s|%s|%s"),
         *C.Mode.ToString(),C.Chapter,C.Objective,C.Map.FleetSector,C.Map.CoreTier,C.Map.Deliveries,
         int(C.bMapOpen),int(C.Combat.bActive),int(C.bWon),int(C.bLost),
-        *C.Primary().ToString(),*C.Status(),*C.Message,*C.Map.Notice);
+        *C.Primary().ToString(),*C.Status(),*C.Message,*C.Map.Notice) +
+        FString::Printf(TEXT("|%d|%d|%d|%d|%d|%d|%d|%d|%d|%.0f|%.0f|%.0f|%s|%d|%d|%d|%d"),
+            C.GoalSector(),int(C.Map.bFinalUnlocked),int(C.Map.GateOpen()),int(C.Map.Pincer()),int(C.Map.IndustryDown()),
+            int(C.Map.bFlagshipDown),int(C.Map.bAlternativeVictory),int(C.Map.StoppedAtGate()),C.Map.RaidTarget,
+            C.Map.Stock.X,C.Map.Stock.Y,C.Map.Stock.Z,*C.Industry.ActionLabel(C.Chapter,C.Objective),
+            int(C.Map.bSouthWing),C.Map.ReserveSector,int(C.Map.InTransit()),int(C.Map.bFlanked));
 }

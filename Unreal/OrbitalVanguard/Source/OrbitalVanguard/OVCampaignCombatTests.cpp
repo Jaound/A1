@@ -146,6 +146,53 @@ bool FOVCampaignGravityTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVCygnusRiskTest,"OrbitalVanguard.Campaign.Combat.CygnusRisk",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FOVCygnusRiskTest::RunTest(const FString&)
+{
+    for (const bool bLoseFlagship : {true,false})
+    {
+        OVCampaignCombatTest::FScene Scene;
+        auto& PC = *Scene.PC;
+        auto& Combat = PC.Campaign->Combat;
+        PC.Campaign->Mode = TEXT("ScenarioCygnusBoarding");
+        PC.Campaign->Chapter = 7;
+        if (!TestTrue(TEXT("SCN-04 starts"),Combat.Start(PC,7,0))) return false;
+
+        AOVShip* Prize = nullptr;
+        TArray<AOVShip*> Shuttles;
+        for (AOVShip* Ship : PC.Ships)
+        {
+            if (!Ship->bFriendly && Ship->HullDefinitionId == TEXT("dreadnought")) Prize = Ship;
+            if (Ship->bFriendly && Ship->HullDefinitionId == TEXT("assault")) Shuttles.Add(Ship);
+        }
+        if (!TestNotNull(TEXT("experimental dreadnought"),Prize) ||
+            !TestEqual(TEXT("both assault teams"),Shuttles.Num(),2)) return false;
+        TestEqual(TEXT("four full hangars"),PC.Carrier->Aircraft.Num(),80);
+        TestEqual(TEXT("elite team"),PC.Interior->CountActiveHeroes(0),6);
+        TestEqual(TEXT("eight live PD mounts"),PC.PointDefense->GetShipState(Prize).Mounts.Num(),8);
+        TestTrue(TEXT("transit charge, full hull, no tutorial protection"),
+            Prize->Systems->bShieldActive && Prize->Systems->Shield > 0 &&
+            Prize->Systems->Shield < Prize->Systems->MaxShield &&
+            Prize->Systems->HullHP == Prize->Systems->MaxHullHP && Prize->Systems->CaptureHullFloor == 0);
+        TestFalse(TEXT("no boarding before suppression"),Combat.Action(PC,TEXT("CampBoard")));
+        if (bLoseFlagship)
+            Prize->SetActorLocation(FVector(175000,0,0));
+        else
+        {
+            Shuttles[0]->Systems->ForceWreckInstant();
+            Combat.Step(PC,.1f);
+            TestFalse(TEXT("reserve team can still win"),Combat.bFailed);
+            Shuttles[1]->Systems->ForceWreckInstant();
+        }
+        Combat.Step(PC,.1f);
+        TestTrue(bLoseFlagship ? TEXT("prize crossed horizon") : TEXT("both teams lost"),Combat.bFailed);
+        TestFalse(TEXT("loss cannot complete extraction"),Combat.Done(2));
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVCampaignIndustryIntegrationTest,"OrbitalVanguard.Campaign.IndustryCheckpoint",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -397,6 +444,215 @@ bool FOVCampaignBoardTest::RunTest(const FString&)
     TestTrue(TEXT("Wing and defenses · ") + C.Status(),C.Done(1));
     TestTrue(TEXT("Shuttle delivered"),C.bLanded);
     TestTrue(TEXT("Bridge secured · ") + C.Status(),C.Done(2));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVCampaignCapitalOrdersTest,"OrbitalVanguard.Campaign.Industry.CapitalOrders",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FOVCampaignCapitalOrdersTest::RunTest(const FString&)
+{
+    using OVBase::Kind;
+    using OVBase::Technology;
+    OVCampaignCombatTest::FScene Scene;
+    auto& PC = *Scene.PC;
+    Scene.World->AddController(&PC);
+    PC.CalibrationScenario = 1;
+    auto& Session = *PC.Campaign;
+    Session.Mode = TEXT("CampaignSandbox");
+    Session.Chapter = 9;
+    auto& Industry = Session.Industry;
+    if (!TestTrue(TEXT("Sandbox factory"),Industry.Initialize(PC,true))) return false;
+    auto& Station = *Industry.Station;
+    auto& Grid = Station.Build;
+    const auto Order = [&]() { return Session.Action(PC,TEXT("Industry")); };
+    const auto Initial = Industry.Stock();
+    TestFalse(TEXT("Insufficient funds reject the proposed project"),Order());
+    TestTrue(TEXT("No debit for a rejected project"),Industry.Stock()==Initial && Station.Science.IsEmpty());
+
+    // Isolate industry from invasion AI. The home convoy and a secured Vega
+    // mine supply the entire run on their normal clocks, with no free stock.
+    auto& Map = Session.Map;
+    Map.StartSandbox();
+    Map.bDirector = false;
+    auto& Mine = Map.Sites[FOVCampaignMap::Vega];
+    Mine.bHostile = false;
+    Mine.Post = FOVCampaignMap::EPost::Mine;
+    Mine.bShuttle = true;
+    const auto Advance = [&](float Seconds)
+    {
+        Station.AdvanceConstruction(Seconds);
+        Map.CoreTier = Grid.CoreTier();
+        Map.bTransportReady = Industry.HasTransport(PC);
+        Map.Stock = Industry.Balance();
+        Map.Advance(Seconds,9);
+        Industry.ApplyDelta(Map.Stock-Industry.Balance());
+    };
+    Advance(Map.ShuttlePeriod(FOVCampaignMap::Vega));
+    const auto Before = Industry.Stock();
+    if (!TestTrue(TEXT("Begin engineering III"),Order())) return false;
+    const int32 Tech = int32(Technology::EngineeringIII);
+    TestFalse(TEXT("Reject duplicate pending research"),Order());
+    TestTrue(TEXT("Exactly one research debit"),Station.Science.Num()==1 &&
+        Industry.Stock()==Before-Station.ResearchPrice(Tech));
+    Advance(Station.ResearchSeconds(Tech)-1);
+    TestFalse(TEXT("Engineering not yet earned"),Grid.HasTechnology(Technology::EngineeringIII));
+    Advance(1);
+    TestTrue(TEXT("Engineering ready"),Grid.HasTechnology(Technology::EngineeringIII));
+
+    for (int32 Minute=0; Minute<180 && (!Industry.HasCapitalYard() || !Industry.HasCapitalDock()); ++Minute)
+    {
+        Order();
+        Advance(60);
+    }
+    if (!TestTrue(TEXT("Core IV with separate operational yard and 32-point dock · ") + Session.Message,
+        Grid.CoreTier()==4 && Industry.HasCapitalYard() && Industry.HasCapitalDock())) return false;
+    TestTrue(TEXT("Standard construction costs, lab research and ship budget"),
+        Grid.Charges() && !Station.bUnlimitedConstruction && Grid.HasTechnology(Technology::HullSuperheavy) &&
+        Grid.Capacity().Covers({28800,6000,800}));
+    TestFalse(TEXT("Completed plan cannot charge again"),Order());
+
+    int32 Yard = INDEX_NONE;
+    for (int32 I=1; I<Station.ModuleCount(); ++I)
+        if (Grid.Modules()[I].Type==Kind::YardSuperheavy) Yard=I;
+    if (!TestTrue(TEXT("Order a dreadnought"),Station.OrderHull(Yard,TEXT("dreadnought")))) return false;
+    auto& Hull = Station.Orders.Last();
+    for (int32 Minute=0; Minute<90 && Hull.Phase!=EOVBayPhase::Ready; ++Minute) Advance(60);
+    if (!TestTrue(TEXT("Dreadnought built · ")+Hull.Wait,Hull.Phase==EOVBayPhase::Ready)) return false;
+    if (!TestTrue(TEXT("Release from shipyard"),Station.LaunchVessel(Hull.Id))) return false;
+    for (int32 I=0; I<100 && Hull.Phase==EOVBayPhase::Departing; ++I) Advance(.25f);
+    TestTrue(TEXT("Clear launch corridor · ")+Hull.Wait,Hull.Phase==EOVBayPhase::Field &&
+        Hull.Ship.IsValid() && Hull.Ship->BaseVesselId==Hull.Id && !Hull.Ship->bUnderBaseControl);
+
+    const OVBase::Module SupplyLink{Kind::Corridor,{-1,-4,0}};
+    int32 Link = INDEX_NONE;
+    for (int32 I=1; I<Station.ModuleCount(); ++I)
+        if (Grid.Modules()[I].Origin==SupplyLink.Origin && Grid.Modules()[I].Type==SupplyLink.Type) Link=I;
+    if (!TestTrue(TEXT("Sever the yard connection"),Link!=INDEX_NONE && Station.DemolishModule(Link))) return false;
+    TestTrue(TEXT("Only the dock is online"),!Industry.HasCapitalYard() && Industry.HasCapitalDock());
+    if (!TestTrue(TEXT("Rebuild supply link"),Station.ReservePlan({SupplyLink}))) return false;
+    TestFalse(TEXT("Reservation is not yet a connection"),Industry.HasCapitalYard());
+    Advance(15);
+    TestTrue(TEXT("Restored terminals"),Industry.HasCapitalYard() && Industry.HasCapitalDock());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVCampaignOmegaIndustryTest,"OrbitalVanguard.Campaign.Industry.OmegaCore",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FOVCampaignOmegaIndustryTest::RunTest(const FString&)
+{
+    OVCampaignCombatTest::FScene Scene;
+    auto& PC = *Scene.PC;
+    auto& Session = *PC.Campaign;
+    Session.Mode = TEXT("ScenarioOmegaFinale");
+    Session.Chapter = 9;
+    Session.bStandalone = true;
+    if (!TestTrue(TEXT("Standalone Omega base"),Session.Industry.Initialize(PC,true))) return false;
+    Session.Industry.PromoteToTier3();
+    TestEqual(TEXT("Omega starts and remains at Core IV"),Session.Industry.CoreTier(),4);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVGuidedIndustryResumeTest,"OrbitalVanguard.Campaign.Industry.GuidedHandover",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FOVGuidedIndustryResumeTest::RunTest(const FString&)
+{
+    using MapType = FOVCampaignMap;
+    // Build the guided station rather than the sandbox layout. In particular
+    // C08 inherits a level-I lab even though the core has reached tier III.
+    TArray<uint8> Archive;
+    {
+        OVCampaignCombatTest::FScene Source;
+        auto& PC = *Source.PC;
+        Source.World->AddController(&PC);
+        PC.CalibrationScenario = 1;
+        auto& Session = *PC.Campaign;
+        auto& Industry = Session.Industry;
+        Session.Chapter = 2;
+        if (!TestTrue(TEXT("Guided warehouse"),Industry.Initialize(PC,false) && Industry.Act(PC))) return false;
+        Industry.Advance(PC,25);
+        Session.Objective = 2;
+        if (!TestTrue(TEXT("C02 chassis study"),Industry.Act(PC))) return false;
+        Session.Chapter = 3;
+        Session.Objective = 0;
+        if (!TestTrue(TEXT("C03 upgrade"),Industry.Act(PC))) return false;
+        Industry.Advance(PC,101);
+        Session.Chapter = 5;
+        if (!TestTrue(TEXT("C05 yard and escorts"),Industry.Act(PC))) return false;
+        for (int32 I=0; I<800 && !Industry.Satisfied(5,0); ++I)
+        {
+            Industry.Advance(PC,.25f);
+            PC.Combat->Simulate(.25f);
+        }
+        if (!TestTrue(TEXT("Commissioned escorts and transport"),Industry.Satisfied(5,0) && Industry.HasTransport(PC))) return false;
+        Session.Chapter = 8;
+        Session.Objective = 1;
+        Session.bHandover = true;
+        Industry.PromoteToTier3();
+        Session.Map.StartSandbox();
+        Session.Map.CoreTier = Industry.CoreTier();
+        Session.Map.Stock = Industry.Balance();
+        Session.Grants.Add(TEXT("CoreIII"));
+        FMemoryWriter Writer(Archive,true);
+        Session.Serialize(Writer,PC);
+        if (!TestFalse(TEXT("C08 snapshot"),Writer.IsError())) return false;
+    }
+
+    OVCampaignCombatTest::FScene Scene;
+    auto& PC = *Scene.PC;
+    Scene.World->AddController(&PC);
+    PC.CalibrationScenario = 1;
+    auto& Session = *PC.Campaign;
+    if (!TestTrue(TEXT("Resume C08 in a clean world"),Session.Begin(PC,TEXT("CampaignGuided"),&Archive))) return false;
+    auto& Industry = Session.Industry;
+    auto& Station = *Industry.Station;
+    auto& Map = Session.Map;
+    TestTrue(TEXT("Core and launched hulls retained"),Industry.CoreTier()==3 && Station.Orders.Num()==2);
+    if (!TestTrue(TEXT("Choose the Vega route"),Map.Action(TEXT("MapLogistics"),Session.Chapter))) return false;
+
+    // The tactical tests cover gate and sector liberation. Isolate this run
+    // from raids, but keep the regular cost for the mine and its supply clock.
+    Session.Chapter = 9;
+    Session.Objective = 0;
+    Map.bDirector = false;
+    Map.BattleSector = MapType::Blockade;
+    Map.ResolveBattle(true);
+    Map.FleetSector = Map.BattleSector = MapType::Vega;
+    Map.ResolveBattle(true);
+    Industry.Advance(PC,.01f);
+    const auto Trade = [&](float Seconds)
+    {
+        Map.Stock = Industry.Balance();
+        Map.CoreTier = Industry.CoreTier();
+        Map.bTransportReady = Industry.HasTransport(PC);
+        Map.Advance(Seconds,9);
+        Industry.ApplyDelta(Map.Stock-Industry.Balance());
+        Station.AdvanceConstruction(Seconds);
+    };
+    Trade(90);
+    const FVector Before = Map.Stock;
+    const FName SelectVega(*FString::Printf(TEXT("MapSector%d"),MapType::Vega));
+    if (!TestTrue(TEXT("Commission Vega resource post and convoy"),Map.Action(SelectVega,9) &&
+        Map.Action(TEXT("MapMine"),9) && Map.Action(TEXT("MapShuttle"),9))) return false;
+    Industry.ApplyDelta(Map.Stock-Before);
+    for (int32 Minute=0; Minute<180 && (!Industry.HasCapitalYard() || !Industry.HasCapitalDock()); ++Minute)
+    {
+        Session.Action(PC,TEXT("Industry"));
+        Trade(60);
+    }
+    if (!TestTrue(TEXT("Guided capital orders · ")+Session.Message,
+        Industry.CoreTier()==4 && Industry.HasCapitalYard() && Industry.HasCapitalDock())) return false;
+    if (!TestTrue(TEXT("Deploy the restored convoy escorts in Act IV"),
+        Session.Combat.Start(PC,9,0,MapType::Helix) && Session.Combat.Action(PC,TEXT("CampEngage")))) return false;
+    PC.bSimulationPaused = false;
+    for (int32 I=0; I<20; ++I)
+    {
+        Session.Combat.Step(PC,.25f);
+        PC.Combat->Simulate(.25f);
+    }
+    TestTrue(TEXT("Active tactical clock after industrial handover"),Session.Combat.bActive && !Session.Combat.bFailed);
     return true;
 }
 #endif

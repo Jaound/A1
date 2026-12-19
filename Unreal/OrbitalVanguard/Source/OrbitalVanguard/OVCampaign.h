@@ -46,6 +46,7 @@ struct FOVCampaign
     static FString Preview(const FString& SlotName);
     static bool Read(const FString& SlotName,TArray<uint8>& Payload);
     const FOVTransmission& Brief() const;
+    int32 GoalSector() const;
     FString CurrentGoal() const;
     FString Status() const;
     FName Primary() const;
@@ -57,6 +58,7 @@ struct FOVCampaign
     bool SaveGame(AOVController& PC,bool bManual);
     void ShowAtlas(AOVController& PC,bool bShow);
 private:
+    friend class FOVGuidedIndustryResumeTest;
     void Enter(AOVController& PC);
     bool Achieved() const;
     void UpdateScene(AOVController& PC);

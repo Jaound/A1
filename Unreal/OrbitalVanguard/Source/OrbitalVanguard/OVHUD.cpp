@@ -1,4 +1,5 @@
 #include "OVHUD.h"
+#include "OVCampaign.h"
 #include "OVBasePresentation.h"
 #include "Misc/ConfigCacheIni.h"
 #include "UnrealClient.h"
@@ -983,6 +984,12 @@ void AOVHUD::DrawHUD()
    HoverCanvasPos=FVector2D(HoverMX/UIScale,HoverMY/UIScale);
  }
  Canvas->Canvas->PushRelativeTransform(FScaleMatrix(FVector(UIScale,UIScale,1)));
+ if(PC->Campaign && (PC->Campaign->bWon || PC->Campaign->bLost) && !bPauseMenu)
+ {
+  DrawCampaignOrders();
+  Canvas->Canvas->PopTransform();
+  return;
+ }
  if(IsBaseViewOpen()) { DrawBaseView(); Canvas->Canvas->PopTransform(); return; }
  if(PickingShip()){
   DrawPanelFrame(14,14,380,40,OpaquePanel,Accent,true,true,true);

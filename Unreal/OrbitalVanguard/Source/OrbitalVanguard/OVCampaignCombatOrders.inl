@@ -76,11 +76,46 @@ void FOVCampaignCombat::Command(AOVController& PC)
 {
     using namespace OVCampaignTactics;
     if (Stage == 1 && !bReached) return;
+    if (Stage == 7 && bStandalone && bQueued && !bBoarding && !PC.bSimulationPaused) SendTeam(PC);
     for (AOVShip* Ship : PC.Ships)
     {
         if (!Alive(Ship) || Ship->IsHidden() || Ship == Fortress.Get() || !LineShip(Ship)) continue;
         const bool bAlly = Ship->bFriendly;
         if (bAlly && (!Deployed.Contains(Ship) || !bEngaging || Ship->bPlayerHold || !Ship->IsMovementAutomatic())) continue;
+        if (Stage == 7 && bStandalone && !bAlly && Ship == Flagship.Get())
+        {
+            // While stabilizing its orbit the experimental ship alternates
+            // batteries. Request only guns already bearing on the contact. A
+            // held request must not build up into a four-spinal salvo later.
+            if (UntilDecision > 0) continue; // Extra player orders do not advance the enemy's fire cycle.
+            AOVShip* Contact = nullptr;
+            double BestRange = TNumericLimits<double>::Max();
+            for (auto& Entry : Deployed)
+            {
+                AOVShip* Candidate = Entry.Get();
+                if (!Alive(Candidate) || !Candidate->bFriendly || Candidate->IsHidden() ||
+                    !PC.Combat->GetDetection(Ship,Candidate).bDetected) continue;
+                double Range = FVector::DistSquared(Ship->GetActorLocation(),Candidate->GetActorLocation());
+                if (!LineShip(Candidate)) Range *= 4.;
+                if (Range < BestRange) { Contact = Candidate; BestRange = Range; }
+            }
+            if (Ship->AttackTarget != Contact) PC.Combat->SetTarget(Ship,Contact);
+            if (!Contact) continue;
+            for (const auto& Battery : PC.Combat->Ships)
+            {
+                if (Battery.Ship != Ship) continue;
+                int32 Guns = 0;
+                const bool bSpinalPulse = FMath::FloorToInt(Elapsed / Decision[7]) % 3 == 0;
+                for (const auto& Gun : Battery.Mounts)
+                {
+                    const bool bSpinal = Gun.Profile.Tier == 4;
+                    if (bSpinal != bSpinalPulse || !PC.Combat->GetReadiness(Ship,Gun.MountId).bReady) continue;
+                    if (PC.Combat->RequestFire(Ship,Gun.MountId) && ++Guns >= (bSpinal ? 1 : 3)) break;
+                }
+                break;
+            }
+            continue;
+        }
         if (!bAlly && (Stage == 1 || bHole)) continue;
         AOVShip* Target = nullptr;
         double Best = TNumericLimits<double>::Max();
@@ -190,20 +225,32 @@ void FOVCampaignCombat::NavigateOrbit(AOVController& PC, float Delta)
 bool FOVCampaignCombat::SendTeam(AOVController& PC)
 {
     if (!bWeakened || !Flagship.IsValid()) return false;
+    if (bStandalone && bBoarding) return true;
+    bool bInbound = false;
     for (auto& Weak : Deployed)
     {
         auto* Ship = Weak.Get();
         if (!OVCampaignTactics::Alive(Ship) || Ship->HullDefinitionId != TEXT("assault")) continue;
-        if (FVector::Dist(Ship->GetActorLocation(),Flagship->GetActorLocation()) > 115000.) continue;
+        if (FVector::Dist(Ship->GetActorLocation(),Flagship->GetActorLocation()) > 115000.)
+        {
+            bInbound |= bStandalone && bEngaging && !Ship->bPlayerHold && Ship->IsMovementAutomatic() &&
+                Ship->Systems->CanMove() && Ship->Systems->CanCommand();
+            continue;
+        }
         auto Units = PC.Interior->GetUnitsOnShip(Ship,0);
         if (Units.IsEmpty()) continue;
         for (int32 Id : Units)
             if (PC.Interior->GetUnit(Id).HeroId.IsValid()) PC.Interior->SetHeroBoardingAssignment(Id,true);
         if (!PC.Transport->DispatchShuttle(Ship,Flagship.Get(),PC.Interior->GetPassengerIds(Units))) continue;
         bBoarding = true;
+        bQueued = false;
         PC.SelectShip(Ship);
         return true;
     }
+    // Carry the player's single order through the approach. The transport
+    // subsystem still validates and embarks the passengers at dispatch.
+    if (bInbound) { bQueued = true; return true; }
+    bQueued = false;
     PC.LastAction = TEXT("기함 1,150 m 안쪽에서 대기 중인 강습선이 필요합니다.");
     return false;
 }
@@ -244,7 +291,7 @@ void FOVCampaignCombat::ObserveBoarding(AOVController& PC)
         Systems.CaptureHullFloor = 0;
         Systems.bSuppressPointDefense = false;
         bEscaped = Target->GetActorLocation().Size() >= 360000.;
-        Report = TEXT("기함 나포 · 특이점에서 3.6 km 밖으로 호위");
+        Report = FString::Printf(TEXT("기함 나포 · 탈출 거리 %.2f / 3.60 km"),Target->GetActorLocation().Size()/100000.);
         return;
     }
     for (const auto& Carrier : PC.Carrier->Carriers)
@@ -271,9 +318,22 @@ void FOVCampaignCombat::ObserveBoarding(AOVController& PC)
             }
     }
     const auto Onboard = PC.Interior->GetUnitsOnShip(Target,0);
+    if (bStandalone && Onboard.IsEmpty())
+    {
+        if (bBoarding && !PC.Transport->Shuttles.ContainsByPredicate([Target](const auto& S)
+            {
+                return S.Target == Target && S.FactionId == 0 &&
+                    (S.State == EOVShuttleState::Approaching || S.State == EOVShuttleState::Docking);
+            }))
+        {
+            bLanded = bBoarding = false;
+            PC.Campaign->Message = TEXT("진입 중단 · 남은 강습선에 돌입 명령을 내리세요.");
+        }
+    }
     if (!Onboard.IsEmpty() && !bLanded)
     {
         bLanded = bBoarding = true;
+        bQueued = false;
         PC.Campaign->Message = TEXT("강습대 진입 · 생명 유지실 공작 또는 함교 점령 지시");
         PC.Campaign->bCheckpoint = true;
     }
@@ -281,7 +341,10 @@ void FOVCampaignCombat::ObserveBoarding(AOVController& PC)
     if (!bSafeOrbit)
         Report = FString::Printf(TEXT("안전 궤도 2.5 km 이상 · %.1f / 3초"),OrbitSeconds);
     else if (!bWeakened)
-        Report = FString::Printf(TEXT("기함 쉴드 %.0f%% · 방공 %d / %d"),Shield*100,Online,Total);
+        Report = FString::Printf(TEXT("기함 쉴드 %.0f%% · 방공 %d / %d%s"),Shield*100,Online,Total,
+            bStandalone ? TEXT(" · 2문 이하로 제압") : TEXT(""));
+    else if (bQueued)
+        Report = TEXT("강습 예약 · 1,150 m 이내 진입 시 자동 투입");
     else if (!bLanded)
         Report = bBoarding ? TEXT("강습선 접안 중 · 외부 사격 중지") : TEXT("기함 방공 약화 · 강습선 돌입 가능");
     else
@@ -411,7 +474,13 @@ void FOVCampaignCombat::Step(AOVController& PC, float GameDelta)
     if (Fortress.IsValid() && !Fortress->bFriendly)
         bCleared = Fortress->Systems->bWrecked;
     if (Stage == 4 && Fortress.IsValid() && Fortress->Systems->bWrecked) bFailed = true;
-    if ((!Hulls && !(Stage == 6 && !bStandalone)) || (bOmega && !CapitalShips)) bFailed = true;
+    // SCN-04 can still be won with the prize after losing the escort.
+    const bool bBoardingRescue = Stage == 7 && bStandalone && bWeakened;
+    if (bOmega && !CapitalShips)
+        for (const auto& Weak : Parked)
+            if (AOVShip* Ship=Weak.Get(); Alive(Ship) && (Ship->HullDefinitionId=="dreadnought" || Ship->HullDefinitionId=="battlecarrier"))
+                ++CapitalShips;
+    if ((!Hulls && !(Stage == 6 && !bStandalone) && !bBoardingRescue) || (bOmega && !CapitalShips)) bFailed = true;
     if (bFailed) { PC.bSimulationPaused = true; return; }
     if (Stage == 5 && bCleared && bRepairOrdered)
     {
@@ -529,13 +598,15 @@ bool FOVCampaignCombat::Action(AOVController& PC, FName Name)
 FString FOVCampaignCombat::Caption(FName Name) const
 {
     if (Name == TEXT("CampAlpha")) return bQueued ? TEXT("이동 재개") : TEXT("알파 고지 지정");
-    if (Name == TEXT("CampOrbit")) return TEXT("안전 궤도 진입");
+    if (Name == TEXT("CampOrbit")) return Stage == 7 && bStandalone ? TEXT("남측 안전 궤도 진입") : TEXT("안전 궤도 진입");
+    if (Name == TEXT("CampLaunch") && Stage == 7 && bStandalone && bLaunched) return TEXT("기함 방공 집중 제압");
     if (Name == TEXT("CampRetry")) return TEXT("교전 재도전");
     if (Name == TEXT("CampEngage") && Stage == 5 && bCleared)
         return bRepairOrdered ? TEXT("수리 진행 중") : TEXT("현장 수리 지시");
     if (Name == TEXT("CampBoard"))
     {
         if (bCaptured) return TEXT("나포함 탈출");
+        if (bQueued) return TEXT("강습선 접근 중");
         if (bLanded) return bLifeDisabled ? TEXT("함교 점령") : TEXT("생명 유지실 공작");
         return bBoarding ? TEXT("접안 진행 중") : TEXT("강습선 돌입");
     }

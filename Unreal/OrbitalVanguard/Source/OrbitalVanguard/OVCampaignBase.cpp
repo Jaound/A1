@@ -348,6 +348,106 @@ Kind NextCapitalFacility(const AOVBasePresentation& Base)
     return Kind::Count;
 }
 
+// Use the saved station itself as the plan. A manual placement, cancellation,
+// research job or reload immediately changes the next suggested paid action.
+enum class ECapitalAction : uint8 { Complete, Check, Warehouse, Upgrade, Study, Build };
+
+struct FCapitalStep
+{
+    ECapitalAction Action;
+    FString Label;
+    int32 Index = INDEX_NONE;
+    Resources Price;
+    int32 Seconds = 0;
+};
+
+FCapitalStep NextCapitalStep(const AOVBasePresentation& Base)
+{
+    using Action = ECapitalAction;
+    const Kind Facility = NextCapitalFacility(Base);
+    if (!Known(Facility))
+    {
+        if (OperationalFacility(&Base,Kind::YardSuperheavy) && OperationalFacility(&Base,Kind::DockSuperheavy))
+            return {Action::Complete,{}};
+        return {Action::Check,TEXT("초대형 시설 점검")};
+    }
+
+    const auto& Grid = Base.Build;
+    const auto& Items = Grid.Modules();
+    const auto Upgrade = [&](int32 Index) -> FCapitalStep
+    {
+        const auto& Item = Items[Index];
+        if (Item.Remaining > 0)
+            return {Action::Check,FString(Def(Item.Type).Name)+TEXT(" 증설 중")};
+        const auto Order = Grid.Upgrade(Index);
+        return {Action::Upgrade,FString::Printf(TEXT("%s %d단계 증설"),Def(Item.Type).Name,Order.Level),
+            Index,Order.Price,Order.Seconds};
+    };
+    const auto Study = [&](Technology Tech) -> FCapitalStep
+    {
+        const int32 Project = int32(Tech);
+        const int32 Tier = Technologies[Project].CoreTier;
+        int32 Lab = INDEX_NONE;
+        for (int32 I=1; I<Base.ModuleCount(); ++I)
+            if (Items[I].Type == Kind::Research) { Lab = I; break; }
+        if (Lab == INDEX_NONE) return {Action::Check,TEXT("전략 연구소 건설 필요")};
+        if (!Base.IsModuleConnected(Lab)) return {Action::Check,TEXT("연구소 연결 확인")};
+        if (Items[Lab].Level < Tier && Base.InService(Lab)) return {Action::Check,TEXT("연구 완료 대기")};
+        if (Items[Lab].Remaining > 0 || Items[Lab].Level < Tier) return Upgrade(Lab);
+        const FString Name = Technologies[Project].Name;
+        if (Base.Science.ContainsByPredicate([Project](const FOVResearchOrder& Job) { return Job.Tech == Project; }))
+            return {Action::Check,Name+TEXT(" 연구 중")};
+        return {Action::Study,Name+TEXT(" 연구"),Project,Base.ResearchPrice(Project),
+            FMath::CeilToInt(Base.ResearchSeconds(Project))};
+    };
+
+    if (Grid.CoreTier() < Def(Facility).CoreTier)
+    {
+        if (Items[0].Remaining > 0) return Upgrade(0);
+        const auto Target = Grid.Upgrade(0);
+        if (!Grid.Capacity().Covers(Target.Price))
+        {
+            // Two vaults at II can hold the 28k/6k/800 core project. Prefer
+            // the lower grade first, and skip this if other vaults suffice.
+            const auto Connected = Grid.Network(false);
+            int32 Vault = INDEX_NONE;
+            for (int32 I=1; I<Base.ModuleCount(); ++I)
+            {
+                if (Items[I].Type != Kind::Storage || !Connected[I]) continue;
+                if (Items[I].Remaining > 0) return Upgrade(I);
+                if (Grid.Upgrade(I).Level && (Vault == INDEX_NONE || Items[I].Level < Items[Vault].Level))
+                    Vault = I;
+            }
+            if (StorageCount(Grid,false) < 2)
+            {
+                if (StorageCount(Grid,true) > StorageCount(Grid,false))
+                    return {Action::Check,TEXT("창고 건설 중")};
+                return {Action::Warehouse,TEXT("창고 추천 배치")};
+            }
+            if (Vault == INDEX_NONE) return {Action::Check,TEXT("창고 연결 확인")};
+            const Technology Prereq = Grid.Upgrade(Vault).Required;
+            return Grid.HasTechnology(Prereq) ? Upgrade(Vault) : Study(Prereq);
+        }
+        return Grid.HasTechnology(Target.Required) ? Upgrade(0) : Study(Target.Required);
+    }
+    if (!Grid.HasTechnology(Def(Facility).Required))
+    {
+        for (Technology Tech : {Technology::HullMedium,Technology::HullLarge,Technology::HullSuperheavy})
+            if (!Grid.HasTechnology(Tech)) return Study(Tech);
+    }
+    return {Action::Build,FString(Def(Facility).Name)+TEXT(" 추천 배치"),INDEX_NONE,Def(Facility).Price,Def(Facility).Seconds};
+}
+
+FString SupplyHint(Resources Missing)
+{
+    FString Message = FString::Printf(TEXT("추가 자원 필요 · 일반 %d · 고급 %d · 최고급 %d"),
+        Missing.Common,Missing.Advanced,Missing.Rare);
+    if (Missing.Rare > 0) Message += TEXT(" · 베가·헬릭스에 자원 전초와 셔틀을 배치하세요.");
+    else if (Missing.Advanced > 0) Message += TEXT(" · 자원 전초의 셔틀과 보급로를 확인하세요.");
+    else Message += TEXT(" · 채굴 배정으로 소행성 채굴을 재개하세요.");
+    return Message;
+}
+
 bool ReserveCapitalFacility(AOVBasePresentation& Base, FString& Feedback)
 {
     const Kind Type=NextCapitalFacility(Base);
@@ -379,9 +479,30 @@ bool ReserveCapitalFacility(AOVBasePresentation& Base, FString& Feedback)
             Check=Base.CheckPlan(Plan,nullptr,&Blocker);
         }
     }
+    // A returning escort may be sitting in the recommended bay. Search other
+    // decks only for this assisted order. Each alternative must pass the full
+    // port, approach, live hull and resource checks before it can be reserved.
+    if (Check==OVBase::Error::Ship)
+    {
+        const Module Original=Plan.back();
+        const int32 Height=OVBase::Dimensions(Type).Z;
+        for (const int32 Lift : {2,4,Height+1,-Height-2})
+        {
+            Module Alternative=Original;
+            Alternative.Origin.Z+=Lift;
+            auto Route=Base.PlanConnection(Alternative);
+            if (Route.empty()) continue;
+            const auto Result=Base.CheckPlan(Route);
+            if (Result!=OVBase::Error::None && Result!=OVBase::Error::Funds) continue;
+            Plan=std::move(Route);
+            Check=Result;
+            break;
+        }
+    }
     if (Check==OVBase::Error::None && Base.ReservePlan(Plan))
     {
-        Feedback=FString::Printf(TEXT("%s와 연결 통로를 예약했습니다. 운영 창에서 공사 상태를 확인하세요."),Def(Type).Name);
+        Feedback=FString::Printf(TEXT("%s와 연결 통로 예약 · 고도 %d m · 운영 창에서 공사를 확인하세요."),
+            Def(Type).Name,Plan.back().Origin.Z*OVBase::CellCm/100);
         return true;
     }
     if (Check==OVBase::Error::Funds)
@@ -389,7 +510,7 @@ bool ReserveCapitalFacility(AOVBasePresentation& Base, FString& Feedback)
         Resources Total;
         for (const auto& Item:Plan) Total=Total+Def(Item.Type).Price;
         const auto Missing=(Total-Base.Build.Available()).Positive();
-        Feedback=FString::Printf(TEXT("추가 자원 필요 · 일반 %d · 고급 %d · 최고급 %d"),Missing.Common,Missing.Advanced,Missing.Rare);
+        Feedback=SupplyHint(Missing);
     }
     else if (Check==OVBase::Error::Ship) Feedback=Blocker+TEXT(" 이동 후 다시 시도하세요.");
     else if (Check==OVBase::Error::Busy) Feedback=TEXT("동시 공사 슬롯이 모두 사용 중입니다.");
@@ -569,7 +690,38 @@ bool FOVCampaignBase::Act(AOVController& PC)
     }
     else if (Campaign.Chapter == 9 && !Campaign.bStandalone && !Campaign.bWon && !Campaign.bLost && !Campaign.Combat.bActive)
     {
-        bAccepted=ReserveCapitalFacility(Base,Feedback);
+        const FCapitalStep Step = NextCapitalStep(Base);
+        switch (Step.Action)
+        {
+        case ECapitalAction::Complete:
+            Feedback = TEXT("초대형 조선소와 32점 접안 모듈이 모두 가동 중입니다.");
+            break;
+        case ECapitalAction::Check:
+            Feedback = Step.Label+TEXT(" · 운영 창에서 완공 시간과 코어 연결 상태를 확인하세요.");
+            break;
+        case ECapitalAction::Warehouse:
+            bAccepted = ExpandStorage();
+            Feedback = bAccepted ? TEXT("창고와 통로를 예약했습니다.") :
+                TEXT("코어 승격에 저장 공간이 더 필요합니다. 창고 두 동을 연결하세요.");
+            break;
+        case ECapitalAction::Study:
+        case ECapitalAction::Upgrade:
+            if (!Base.Build.Available().Covers(Step.Price))
+                Feedback = SupplyHint((Step.Price-Base.Build.Available()).Positive());
+            else
+            {
+                const bool bStudy = Step.Action == ECapitalAction::Study;
+                bAccepted = bStudy ? Base.QueueResearch(Step.Index) : Base.UpgradeModule(Step.Index);
+                if (bAccepted)
+                    Feedback = FString::Printf(TEXT("%s 예약 · %d초 · 일반 %d · 고급 %d · 최고급 %d"),
+                        *Step.Label,Step.Seconds,Step.Price.Common,Step.Price.Advanced,Step.Price.Rare);
+                else Feedback = bStudy ? Base.OperationStatus() : TEXT("공사 슬롯과 시설의 코어 연결 상태를 확인하세요.");
+            }
+            break;
+        case ECapitalAction::Build:
+            bAccepted = ReserveCapitalFacility(Base,Feedback);
+            break;
+        }
     }
     if (!Feedback.IsEmpty()) Campaign.Message = Feedback;
     return bAccepted;
@@ -647,8 +799,7 @@ FString FOVCampaignBase::ActionLabel(int32 Chapter, int32 Objective) const
     if (Chapter == 5 && Objective == 0) return TEXT("조선소 승급 · 구축함 건조");
     if (Chapter == 9 && Station.IsValid())
     {
-        const Kind Next=NextCapitalFacility(*Station);
-        if (Known(Next)) return FString(Def(Next).Name)+TEXT(" 추천 배치");
+        return NextCapitalStep(*Station).Label;
     }
     return {};
 }
@@ -663,6 +814,8 @@ FString FOVCampaignBase::Status() const
     {
         const auto& Item = Items[Index];
         if (Item.Remaining <= 0) continue;
+        if (const AOVShip* Blocker = Index ? Base.ConstructionBlocker(Index) : nullptr)
+            return FString::Printf(TEXT("%s 공사 중지 · %s 이동 필요"),Def(Item.Type).Name,*Blocker->ShipName);
         return FString::Printf(TEXT("%s 공사 · %d초"),Def(Item.Type).Name,FMath::CeilToInt32(Item.Remaining/Rate));
     }
     for (const auto& Order : Base.Orders)
@@ -678,6 +831,13 @@ FString FOVCampaignBase::Status() const
     {
         const auto& Job = Base.Science[0];
         return FString::Printf(TEXT("%s 연구 · %d초"),Technologies[Job.Tech].Name,FMath::CeilToInt(Job.Time/Rate));
+    }
+    if (LastChapter == 9)
+    {
+        const auto Step = NextCapitalStep(Base);
+        if (Step.Seconds > 0)
+            return FString::Printf(TEXT("필요 %d / %d / %d · %d초%s"),Step.Price.Common,Step.Price.Advanced,Step.Price.Rare,
+                Step.Seconds,Step.Action==ECapitalAction::Build ? TEXT(" · 통로 별도") : TEXT(""));
     }
     return FString::Printf(TEXT("코어 %d단계 · 창고 %d동 · 채굴 %d척"),CoreTier(),StorageCount(Base.Build,false),ActiveMiners());
 }

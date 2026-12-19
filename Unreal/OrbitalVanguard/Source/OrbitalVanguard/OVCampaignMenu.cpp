@@ -45,6 +45,7 @@ namespace
         int32 Choice=0;
         FName Hover,Pressed;
         FString Resume[4], HandoverRecord, Warning;
+        bool bPracticeBookmark=false;
         double Opened=0;
         mutable TArray<TPair<FBox2D,FName>> Hits;
 
@@ -79,6 +80,13 @@ namespace
             Plate.DrawAs=ESlateBrushDrawType::Image;
             for(int i=0;i<4;++i) Resume[i]=FOVCampaign::Preview(FOVCampaign::Slot(i%2!=0,i>=2));
             HandoverRecord=FOVCampaign::Preview(TEXT("AutoSave_CampaignAct3_Start"));
+            // A local playtest may include a copy of the tutorial handover. A player's
+            // own bookmark always wins and the sample is never a write target.
+            if(HandoverRecord.IsEmpty())
+            {
+                HandoverRecord=FOVCampaign::Preview(TEXT("OVSolarisAct3Sample"));
+                bPracticeBookmark=!HandoverRecord.IsEmpty();
+            }
             Opened=FPlatformTime::Seconds();
             SetCursor(EMouseCursor::Default);
             SetClipping(EWidgetClipping::ClipToBounds);
@@ -170,8 +178,8 @@ namespace
             }
             if(Start==0 && !HandoverRecord.IsEmpty())
             {
-                const bool Hot=Target(X,Y+719,575,22,TEXT("LoadActIII"));
-                Label(X,Y+721,TEXT("3막 인계 지점"),12,Hot?Gold:Ice,EOVTextRole::Button);
+                const bool Hot=Target(X,Y+719,575,22,bPracticeBookmark?TEXT("LoadActIIISample"):TEXT("LoadActIII"));
+                Label(X,Y+721,bPracticeBookmark?TEXT("3막부터 실습"):TEXT("3막 인계 지점"),12,Hot?Gold:Ice,EOVTextRole::Button);
                 Label(X+168,Y+721,HandoverRecord,12,Hot?C::White:Muted);
             }
             Label(R-408,H-162,File.Tag,14,Frost,EOVTextRole::Heading);

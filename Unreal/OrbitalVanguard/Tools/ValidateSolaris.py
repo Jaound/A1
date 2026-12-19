@@ -13,7 +13,16 @@ out.mkdir(parents=True, exist_ok=True)
 editor = u.get_editor_subsystem(u.UnrealEditorSubsystem)
 front = "-OVSolarisFront" in cmd
 report = {"checks": [], "runs": []}
-report_name = "Cygnus.json" if "-OVSoloCapture" in cmd else "Front.json" if front else "Boarding.json" if "-OVResumeBoarding" in cmd else "PIE.json"
+reports = (
+    ("-OVSolarisSample", "Sample.json"),
+    ("-OVPursuitFinish", "Finish.json"),
+    ("-OVSolarisPursuit", "Pursuit.json"),
+    ("-OVWings", "Wings.json"),
+    ("-OVSoloCapture", "Cygnus.json"),
+    ("-OVSolarisFront", "Front.json"),
+    ("-OVResumeBoarding", "Boarding.json"),
+)
+report_name = next((filename for flag,filename in reports if flag in cmd), "PIE.json")
 start = time.monotonic()
 
 
@@ -95,23 +104,204 @@ def play():
         test_mode("ScenarioCygnusBoarding")
         order("CampOrbit")
         speed()
-        for i in range(175):
+        for i in range(240):
             if state()[8]=="1" or state()[9]=="1":
                 break
             if pc.simulation_paused: speed()
             if where()==(7,1) and not report.get("launched"):
                 report["launched"]=act("CampLaunch")
-            if where()==(7,2):
-                act("CampBoard")
+            if where()==(7,2) and (not report.get("boardOrder") or i%4==0):
+                report["boardOrder"]=act("CampBoard") or report.get("boardOrder",False)
             for j in range(15): pc.step_simulation(.2)
             record()
-        check("cygnus outcome",state()[8]=="1" or state()[9]=="1")
+        check("cygnus strike ordered",report.get("launched"))
+        check("cygnus defenses suppressed and team dispatched",report.get("boardOrder"))
+        check("cygnus bridge captured and prize escaped",state()[8]=="1" and state()[9]=="0")
+        return
+    def engage(cap):
+        order("CampEngage")
+        speed()
+        for i in range(cap):
+            for j in range(20):
+                pc.step_simulation(.25)
+            if i%5==0: record()
+            if state()[7]=="0" or state()[8:10]!=["0","0"]:break
+        record()
+    def wings():
+        test_mode("ScenarioOmegaFinale")
+        check("north rally",state()[3]=="25" and state()[6]=="1" and state()[28]=="32")
+        order("MapSouthWing")
+        check("south rally",state()[3]=="32" and state()[14]=="39")
+        order("MapNorthWing","MapPincer")
+        check("joint orders committed",not act("MapStop"))
+        speed()
+        for i in range(660):
+            pc.step_simulation(.1)
+            if state()[3]=="38":break
+        record()
+        check("two interceptions",state()[3]=="38" and state()[28]=="39" and state()[21]=="1")
+        order("MapConfirm","MapAttack")
+        pc.step_simulation(.1)
+        check("real northern battle",state()[7]=="1" and state()[6]=="0")
+        engage(160)
+        check("north win and handoff",state()[16]=="1" and state()[3]=="39" and state()[21]=="1")
+        order("Save","LoadBattle")
+        check("southern handoff restored",state()[21]=="1" and state()[27]=="1" and state()[28]=="38")
+        order("MapConfirm","MapAttack")
+        pc.step_simulation(.1)
+        engage(160)
+        check("wings united",state()[17]=="1" and state()[8:10]==["0","0"])
+        jump(34,50)
+        order("MapSector34","MapAttack")
+        pc.step_simulation(.1)
+        engage(180)
+        report["omega"]=pc.campaign_report()
+        check("three shields and core destroyed",state()[8:10]==["1","0"])
+    if "-OVSolarisSample" in cmd:
+        # The test runner supplies the same read-only sample as the package.
+        seed=out/"SaveGames"/"OVSolarisAct3Sample.sav"
+        original=seed.read_bytes()
+        order("LoadActIIISample")
+        record()
+        check("sample is a paused guided handover",where()==(9,0) and
+              state()[0]=="CampaignGuided" and state()[4:7:2]==["3","1"] and pc.simulation_paused)
+        order("MapHunt","MapBreakthrough")
+        check("sample can change routes",state()[14]=="14")
+        check("sample preserved",seed.read_bytes()==original)
+        return
+    if "-OVWings" in cmd:
+        wings()
+        return
+    if "-OVSolarisPursuit" in cmd:
+        # Replay from an actual C08 handover. Do not grant resources, skip
+        # hostile sectors, turn off the director, or synthesize battle wins.
+        def travel(to):
+            atlas()
+            order("MapSector"+str(to),"MapGo")
+            for _ in range(150):
+                if state()[29]=="0":
+                    break
+                speed()
+                pc.step_simulation(5.)
+            record()
+            check("travel to "+str(to),state()[3]==str(to) and state()[29]=="0")
+            order("MapSector"+str(to))
+
+        def take(to):
+            travel(to)
+            if state()[21]=="1":
+                order("MapConfirm")
+            order("MapAttack")
+            pc.step_simulation(.1)
+            check("tactical entry "+str(to),state()[7]=="1")
+            engage(200)
+            check("liberated "+str(to),state()[3]==str(to) and state()[7]=="0" and state()[9]=="0")
+
+        if "-OVPursuitFinish" in cmd:
+            order("Load")
+            check("industrial checkpoint",state()[15]=="1" and state()[3]=="20")
+        else:
+            order("LoadActIII")
+            check("act III resume",where()==(9,0) and state()[4]=="3")
+            atlas()
+            order("MapEscort","MapBreakthrough","MapHunt")
+
+            travel(4)
+            order("MapUpgrade1","MapUpgrade2","MapUpgrade1","MapUpgrade2")
+            travel(14)
+            take(13)
+            yield
+            travel(23)
+            order("MapFort","MapRail","MapFlak","MapUpgrade0","MapUpgrade1","MapUpgrade0","MapUpgrade1")
+            take(20)
+            order("MapSector20","MapMine","MapShuttle")
+            close()
+            last=None
+            for minute in range(180):
+                if state()[15]=="1" or state()[7]=="1":
+                    break
+                act("Industry")
+                speed()
+                for _ in range(6):
+                    pc.step_simulation(10.)
+                    if pc.simulation_paused:
+                        break
+                if state()[26]!=last or minute%5==0:
+                    last=state()[26]
+                    record()
+                if minute%8==0:
+                    yield
+            record()
+            check("paid industrial progression with raids",state()[4]=="4" and state()[15]=="1")
+            order("Save","Load")
+            check("shipyard & dock restored",state()[15]=="1")
+        take(27)
+        yield
+        take(39)
+        check("southern gate",state()[3]=="39" and state()[16]=="1" and state()[14]=="36")
+        check("shipyard cut off",act("MapSector35") and not act("MapGo"))
+        # Rebuild before the command-ship fight. Pay through the actual yard
+        # and wait for the real vessel to clear the bay before giving orders.
+        close()
+        base=u.GameplayStatics.get_all_actors_of_class(world,u.OVBasePresentation)[0]
+        yard=next((i for i in range(base.module_count()) if base.order_hull(i,"dreadnought")),None)
+        check("order dreadnought",yard is not None)
+        hull=base.facility_orders(yard)[-1]
+        for i in range(200):
+            if base.vessel_phase(hull)==1:
+                break
+            speed()
+            pc.step_simulation(15.)
+            if i%20==0:
+                record()
+                yield
+        check("ship built",base.vessel_phase(hull)==1)
+        check("clear bay",base.launch_vessel(hull))
+        speed()
+        for _ in range(120):
+            if base.vessel_phase(hull)==3:
+                break
+            pc.step_simulation(.25)
+        if base.vessel_phase(hull)!=3:
+            # Reposition surviving escorts clear of the outbound lane using
+            # regular navigation orders. Keep any destroyed hulls in place.
+            vessel=base.find_vessel(hull)
+            bay=vessel.get_actor_location()
+            report["launch"]=[base.vessel_phase(hull),str(bay),base.operation_status()]
+            for i,ship in enumerate(pc.get_editor_property("ships")):
+                if ship==vessel:
+                    continue
+                pos=ship.get_actor_location()
+                if (pos-bay).length()<60000:
+                    report["launch"].append([ship.get_editor_property("ship_name"),str(pos)])
+                    ship.set_destination(u.Vector(pos.x,pos.y,65000+i*4000))
+            flush()
+            for _ in range(240):
+                if base.vessel_phase(hull)==3: break
+                speed()
+                pc.step_simulation(.25)
+        check("reinforcement in field",base.vessel_phase(hull)==3 and base.find_vessel(hull) is not None)
+        take(36)
+        check("Krell first",state()[19]=="1" and state()[8]=="0")
+        # A live raid takes priority in the objective tracker until resolved.
+        check("shipyard or live defense",state()[14]=="35" or (state()[22]!="-1" and state()[14]==state()[22]))
+        take(35)
+        check("production down",state()[18]=="1")
+        check("guided surrender with HQ intact",state()[19:21]==["1","1"] and state()[8]=="1")
         return
     if front:
         order("LoadActIII")
         check("handover bookmark",where()==(9,0) and int(state()[4])==3)
         atlas()
         check("inspect both bypass gates",act("MapSector10") and act("MapSector14"))
+        order("MapLogistics")
+        check("Vega priority",state()[14]=="20")
+        order("MapOffensive")
+        check("Helix priority",state()[14]=="27")
+        order("MapBreakthrough","MapHunt")
+        check("northern supply cut priority",state()[14]=="14")
+        jump(14,240)
+        check("flank applied",state()[30]=="1")
         jump(13,240)
         if pc.simulation_paused:
             act("MapConfirm")
@@ -127,7 +317,7 @@ def play():
                 record()
                 if state()[7]=="0" or state()[8:10]!=["0","0"]:break
         fight(100)
-        check("act III battle concluded",state()[7]=="0")
+        check("act III blockade cleared",state()[7]=="0" and state()[3]=="13" and state()[6]=="1")
         report["actIII"]=pc.campaign_report()
         yield
         test_mode("ScenarioAegisBreach")
@@ -144,12 +334,7 @@ def play():
             run_for(1)
         check("aegis victory",state()[8]=="1")
         yield
-        test_mode("ScenarioOmegaFinale")
-        order("CampEngage")
-        speed()
-        fight(150)
-        report["omega"]=pc.campaign_report()
-        check("omega ended",state()[8]=="1" or state()[9]=="1")
+        wings()
         return
     if "-OVResumeBoarding" in cmd:
         order("Load")

@@ -31,6 +31,7 @@ private:
     mutable TArray<FTarget> Targets;
     mutable FVector2D Cursor=FVector2D(-1,-1);
     int32 Viewing=INDEX_NONE;
+    bool bOrders=false;
     bool bUpgrades=false;
     void Execute(FName Command);
 };

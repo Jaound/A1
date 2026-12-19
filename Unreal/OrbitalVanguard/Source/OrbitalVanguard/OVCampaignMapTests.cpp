@@ -186,4 +186,143 @@ bool FOVCampaignFrontTest::RunTest(const FString&)
     TestFalse(TEXT("invalid save index"),M.IsValid());
     return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVSolarisDefenseTest,"OrbitalVanguard.Campaign.Atlas.ConvoyAndLegacy",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FOVSolarisDefenseTest::RunTest(const FString&)
+{
+    using FMap=FOVCampaignMap;
+    FMap M;
+    M.StartSandbox();
+    M.Stock=FVector(5000,1000,0);
+    M.FleetSector=M.SelectedSector=FMap::North;
+    TestTrue(TEXT("Only guns cover the adjacent belt"),M.DefenseAt(FMap::Belt)==2);
+    for (int32 N=0;N<2;++N)
+        TestTrue(TEXT("Battery upgrade"),M.Action("MapUpgrade1",9) && M.Action("MapUpgrade2",9));
+    M.RaidNumber=12;
+    M.Advance(180,9);
+    TestTrue(TEXT("Veteran gunners cover a full raid"),M.RaidTarget==FMap::Belt && M.DefenseAt(M.RaidTarget)==M.RaidStrength());
+    M.bAutoPause=false;
+    M.Advance(120,9);
+    TestTrue(TEXT("Mine and transport preserved"),M.Sites[FMap::Belt].bShuttle && M.RaidTarget==INDEX_NONE);
+    M.Sites[FMap::Flagship].bHostile=false;
+    M.Sites[FMap::Flagship].Post=FMap::EPost::Mine;
+    TArray<uint8> Legacy;
+    FMemoryWriter Out(Legacy);
+    M.Serialize(Out);
+    FMap Read;
+    FMemoryReader In(Legacy);
+    Read.Serialize(In);
+    Read.SerializeFront(In);
+    TestTrue(TEXT("An old outpost is not a free flagship kill"),!In.IsError() &&
+        Read.Sites[FMap::Flagship].Post==FMap::EPost::Mine && !Read.bFlagshipDown &&
+        Read.Sites[FMap::Flagship].bHostile);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVSolarisBranchTest,"OrbitalVanguard.Campaign.Atlas.LateBranches",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+
+bool FOVSolarisBranchTest::RunTest(const FString&)
+{
+    using FMap=FOVCampaignMap;
+    FMap M;
+    M.StartSandbox();
+    M.bGuided=true;
+    M.bFinalUnlocked=false;
+    M.CoreTier=3;
+    TestTrue(TEXT("choose bypass"),M.Action("MapBreakthrough",9) && M.FrontGoal()==FMap::AegisNorth);
+    const float Blocked=M.ShuttlePeriod(17);
+    M.FleetSector=FMap::Bypass;
+    M.SelectedSector=FMap::AegisNorth;
+    TestTrue(TEXT("dispatch"),M.Action("MapGo",9));
+    M.Advance(35,9);
+    TestTrue(TEXT("supply cut"),M.bFlanked && M.FrontGoal()==FMap::Blockade);
+    M.SelectedSector=FMap::Blockade;
+    TestTrue(TEXT("outflank"),M.Action("MapGo",9));
+    M.Advance(30,9);
+    TestTrue(TEXT("intercept and attack"),M.Action("MapConfirm",9) && M.Action("MapAttack",9));
+    M.ResolveBattle(true);
+    TestTrue(TEXT("restored direct trade"),M.ShuttlePeriod(17)<Blocked);
+    TestTrue(TEXT("redirect to Helix"),M.Action("MapOffensive",9) && M.FrontGoal()==FMap::Helix);
+    TestTrue(TEXT("redirect to Vega"),M.Action("MapLogistics",9) && M.FrontGoal()==FMap::Vega);
+    TestTrue(TEXT("rich mine"),M.Cargo(FMap::Vega).Z>M.Cargo(FMap::Helix).Z);
+    const float LongRoute=M.ShuttlePeriod(FMap::Vega);
+    M.BattleSector=FMap::Helix;
+    M.ResolveBattle(true);
+    TestTrue(TEXT("shortened logistics"),M.ShuttlePeriod(FMap::Vega)<LongRoute);
+    M.FleetSector=M.SelectedSector=FMap::SouthFort;
+    TestFalse(TEXT("no gate attack while support network offline"),M.Action("MapAttack",9));
+    M.bFinalUnlocked=true;
+    M.SelectedSector=FMap::Omega;
+    TestFalse(TEXT("cannot depart hostile gate for HQ"),M.Action("MapGo",9));
+    M.SelectedSector=FMap::SouthFort;
+    TestTrue(TEXT("southern siege"),M.Action("MapAttack",9));
+    M.ResolveBattle(true);
+    TestTrue(TEXT("single gate opens a route"),M.GateOpen() && !M.Pincer());
+    FMap Sandbox=M;
+    Sandbox.bGuided=false;
+    TestFalse(TEXT("sandbox has no surrender order"),Sandbox.Action("MapHunt",9));
+    TestTrue(TEXT("pursuit"),M.Action("MapHunt",9) && M.FrontGoal()==FMap::Vega);
+    for (FMap* Run : {&M,&Sandbox})
+    {
+        Run->BattleSector=FMap::Vega;
+        Run->ResolveBattle(true);
+        if (Run->bGuided)
+        {
+            TArray<int32> Hops;
+            TestTrue(TEXT("South only: the shipyard is blocked by Krell"),Run->Route(FMap::Shipyard,9,Hops)==0);
+            TestTrue(TEXT("Follow the open rim to Krell"),Run->FrontGoal()==FMap::Flagship && Run->Route(Run->FrontGoal(),9,Hops)>0);
+            Run->FleetSector=FMap::Flagship;
+        }
+        Run->BattleSector=FMap::Flagship;
+        Run->ResolveBattle(true);
+        TestTrue(TEXT("Krell alone insufficient"),Run->bFlagshipDown && !Run->bVictory);
+        if (Run->bGuided) TestEqual(TEXT("Shipyard follows Krell"),Run->FrontGoal(),FMap::Shipyard);
+        Run->BattleSector=FMap::Shipyard;
+        Run->ResolveBattle(true);
+        TestEqual(TEXT("guided capitulation only"),Run->bVictory,Run->bGuided);
+        TestEqual(TEXT("alternative ending"),Run->bAlternativeVictory,Run->bGuided);
+        TestTrue(TEXT("HQ remains intact"),Run->Sites[FMap::Omega].bHostile);
+    }
+    Sandbox.BattleSector=FMap::Omega;
+    Sandbox.ResolveBattle(true);
+    TestTrue(TEXT("sandbox must take HQ"),Sandbox.bVictory && !Sandbox.bAlternativeVictory);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVSolarisWingsTest,"OrbitalVanguard.Campaign.Atlas.WingHandoff",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+
+bool FOVSolarisWingsTest::RunTest(const FString&)
+{
+    using FMap=FOVCampaignMap;
+    FMap M;
+    M.StartSandbox();
+    M.StartOmega();
+    TestTrue(TEXT("two rally points"),M.FleetSector==25 && M.ReserveSector==32);
+    TestTrue(TEXT("choose south"),M.Action("MapSouthWing",9) && M.FrontGoal()==39);
+    TestTrue(TEXT("coordinated departure"),M.Action("MapPincer",9) && M.Destination==38);
+    TestFalse(TEXT("cannot swap in transit"),M.Action("MapSouthWing",9));
+    TestFalse(TEXT("no partial joint orders"),M.Action("MapStop",9));
+    M.Advance(65,9);
+    TestTrue(TEXT("both lines intercepted"),M.StoppedAtGate() && M.FleetSector==38 && M.ReserveSector==39);
+    TestTrue(TEXT("north combat"),M.Action("MapConfirm",9) && M.Action("MapAttack",9));
+    M.ResolveBattle(true);
+    TestTrue(TEXT("south now pending"),M.StoppedAtGate() && M.FleetSector==39 && M.bSouthWing && M.IsValid());
+    TArray<uint8> Save;
+    FMemoryWriter Out(Save);
+    M.Serialize(Out);
+    M.SerializeFront(Out);
+    FMemoryReader In(Save);
+    FMap Read;
+    Read.bTwoWings=true;
+    Read.Serialize(In);
+    Read.SerializeFront(In);
+    TestTrue(TEXT("handoff restored"),!In.IsError() && In.AtEnd() && Read.bJointAdvance &&
+        Read.bSouthWing && Read.FleetSector==39 && Read.ReserveSector==38);
+    TestTrue(TEXT("south combat"),Read.Action("MapConfirm",9) && Read.Action("MapAttack",9));
+    Read.ResolveBattle(true);
+    TestTrue(TEXT("pincer ready"),Read.Pincer() && Read.FrontGoal()==FMap::Omega && !Read.bJointAdvance);
+    return true;
+}
 #endif
