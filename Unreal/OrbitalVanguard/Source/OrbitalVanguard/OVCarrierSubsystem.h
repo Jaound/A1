@@ -238,6 +238,7 @@ private:
     void NotifyAircraftLoss(const FOVAircraftRecord& Craft);
     double Accumulator = 0;
     int32 NextAircraftId = 1, NextHangarId = 1, NextBoltId = 1;
+    friend struct FOVCampaignCombat;
     FRandomStream Random;
     float PatternOffset = 0;
     struct FStrikeCandidateCache

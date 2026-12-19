@@ -2,6 +2,7 @@
 #include "OVShip.h"
 #include "OVShipSystemsComponent.h"
 #include "OVWeaponVisualComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -33,7 +34,7 @@ void UOVShipPreview::ReleaseProxy()
     }
     SurfaceTextures.Reset();
     bReleaseAfterCapture=false;
-    Proxy=nullptr; Capture=nullptr; DesignRoot=nullptr; EquippedModels.Reset();
+    Proxy=nullptr; Capture=nullptr; KeyLight=nullptr; RimLight=nullptr; FillLight=nullptr; DesignRoot=nullptr; EquippedModels.Reset();
     Mirrors.Reset(); Sources.Reset(); Subject.Reset(); LastCapture=-1; LastFocusMount=INDEX_NONE;
 }
 
@@ -108,13 +109,17 @@ void UOVShipPreview::Update(AOVShip* Ship, FRotator Rotation, float Zoom, float 
     LastCapture=Now;LastFocusMount=FocusMount;
     if (!Proxy)
     {
+        // Isolate every preview instance in its own 4 km studio bay so concurrent hull-card lights never stack.
+        static int32 NextStudioBay=0;
+        const int32 Bay=(NextStudioBay++)%48;
+        const FVector BayOrigin(double(Bay%8)*400000.,double(Bay/8)*400000.,-10000000.);
         FActorSpawnParameters Params; Params.ObjectFlags|=RF_Transient;
-        Proxy=Ship->GetWorld()->SpawnActor<AActor>(AActor::StaticClass(),FVector(0,0,-10000000),FRotator::ZeroRotator,Params);
+        Proxy=Ship->GetWorld()->SpawnActor<AActor>(AActor::StaticClass(),BayOrigin,FRotator::ZeroRotator,Params);
         auto* Root=NewObject<USceneComponent>(Proxy); Proxy->SetRootComponent(Root); Root->RegisterComponent();
-        Proxy->SetActorLocation(FVector(0,0,-10000000));
+        Proxy->SetActorLocation(BayOrigin);
         Proxy->SetActorEnableCollision(false); Proxy->SetActorTickEnabled(false);
         Texture=NewObject<UTextureRenderTarget2D>(this);
-        Texture->ClearColor=FLinearColor(.009f,.02f,.035f);
+        Texture->ClearColor=FLinearColor(.010f,.024f,.045f);
         Texture->Filter=bPortrait ? TF_Trilinear : TF_Bilinear;
         Texture->bAutoGenerateMips=bPortrait;
         Texture->InitAutoFormat(WidthPx,HeightPx);
@@ -126,6 +131,23 @@ void UOVShipPreview::Update(AOVShip* Ship, FRotator Rotation, float Zoom, float 
         Capture->bCaptureEveryFrame=false; Capture->bCaptureOnMovement=false;
         Capture->ShowFlags.SetLighting(true); Capture->ShowFlags.SetAtmosphere(false);
         Capture->ShowFlags.SetFog(false); Capture->ShowFlags.SetPostProcessing(false);
+        auto MakeStudioLight=[&](FLinearColor Color,float Intensity){
+            auto* Light=NewObject<UPointLightComponent>(Proxy);
+            Light->SetupAttachment(Root);
+            Light->SetLightColor(Color);
+            Light->SetIntensityUnits(ELightUnits::Unitless);
+            Light->SetIntensity(Intensity);
+            Light->bUseInverseSquaredFalloff=false;
+            Light->LightFalloffExponent=0.80f;
+            Light->SetAffectTranslucentLighting(false);
+            Light->SetCastShadows(false);
+            Light->RegisterComponent();
+            return Light;
+        };
+        // Isolated 3-point studio rig (bounded attenuation stays well inside each 4 km bay).
+        KeyLight=MakeStudioLight(FLinearColor(1.0f,0.97f,0.93f),4.8f);
+        RimLight=MakeStudioLight(FLinearColor(0.24f,0.78f,1.0f),3.4f);
+        FillLight=MakeStudioLight(FLinearColor(0.45f,0.65f,0.90f),1.7f);
         Subject=Ship;
     }
     TArray<UStaticMeshComponent*> Current; Ship->GetComponents<UStaticMeshComponent>(Current);
@@ -190,6 +212,11 @@ void UOVShipPreview::Update(AOVShip* Ship, FRotator Rotation, float Zoom, float 
     Capture->OrthoWidth=OrthoWidth;
     Capture->SetRelativeLocation(FVector(-FMath::Max(5000.,Extent.Size()*4),Focus.Y,Focus.Z));
     Capture->SetRelativeRotation(FRotator::ZeroRotator);
+    const float RigSpan=FMath::Clamp(OrthoWidth*1.45f,300.f,24000.f);
+    const float RigAtten=RigSpan*3.6f;
+    if(KeyLight){KeyLight->SetRelativeLocation(FVector(-RigSpan*0.95f,Focus.Y-RigSpan*0.65f,Focus.Z+RigSpan*0.90f));KeyLight->SetAttenuationRadius(RigAtten);}
+    if(RimLight){RimLight->SetRelativeLocation(FVector(RigSpan*0.55f,Focus.Y+RigSpan*1.05f,Focus.Z+RigSpan*0.45f));RimLight->SetAttenuationRadius(RigAtten);}
+    if(FillLight){FillLight->SetRelativeLocation(FVector(-RigSpan*0.75f,Focus.Y+RigSpan*0.85f,Focus.Z-RigSpan*0.70f));FillLight->SetAttenuationRadius(RigAtten);}
     bool bSurfaceChanged=Rebuild || bEquipmentChanged || !bSameResolution;
     for (int32 I=0;I<Sources.Num();++I)
     {

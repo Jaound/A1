@@ -120,27 +120,29 @@ bool AOVHUD::DrawSmallBays(AOVShip* Home,float X,float Y,float W)
     for(int32 I=BayPage*Capacity;I<FMath::Min(Bays.Num(),(BayPage+1)*Capacity);++I){
         const auto& B=Bays[I];const int32 Id=B.HangarId;
         const float CX=X+10+(I%Cols)*(Width+5),CY=Y+108+((I%Capacity)/Cols)*74;
-        DrawRect(FLinearColor(.032f,.071f,.1f),CX,CY,Width,70);
         const bool Ready=PC->Carrier->IsHangarOperational(B);
-        DrawText(FString::Printf(TEXT("격납고 %d · %s"),I+1,Ready?TEXT("가동"):TEXT("정지")),Ink,CX+5,CY+2,OVTypography::Font(EOVTextRole::Body));
+        DrawPanelFrame(CX,CY,Width,70,FLinearColor(.020f,.046f,.076f,1.f),Ready?FLinearColor(.16f,.48f,.64f,.95f):FLinearColor(.82f,.30f,.22f,.95f),false,false,false);
+        DrawRect(Ready?Accent:FLinearColor(.95f,.34f,.24f),CX+1,CY+1,2.5f,68);
+        DrawText(FString::Printf(TEXT("격납고 %d · %s"),I+1,Ready?TEXT("가동"):TEXT("정지")),Ready?Ink:FLinearColor(1.f,.64f,.54f),CX+8,CY+3,OVTypography::Font(EOVTextRole::Body));
         if(auto* Guest=B.StoredSmallShip.Get()){
             auto* Art=HullCardImage(Guest->HullDefinitionId,Guest);
             const auto Key=CommandId(TEXT("OpsShip_"),Id);
-            if(Art)DrawTexture(Art,CX+4,CY+28,65,65/2.8f,0,0,1,1,FLinearColor::White,BLEND_Opaque);
-            AddHitBox(FVector2D(CX+4,CY+21)*UIScale,FVector2D(65,39)*UIScale,CommandId(TEXT("OpsImage_"),Id),true,111);
-            Button(Key,Guest->ShipName,CX+71,CY+22,Width-135);
+            DrawPanelFrame(CX+6,CY+25,65,30,FLinearColor(.012f,.028f,.052f,1.f),FLinearColor(.16f,.42f,.58f,.8f),false,false,false);
+            if(Art)DrawTexture(Art,CX+7,CY+28,63,63/2.8f,0,0,1,1,FLinearColor::White,BLEND_Opaque);
+            AddHitBox(FVector2D(CX+6,CY+21)*UIScale,FVector2D(65,39)*UIScale,CommandId(TEXT("OpsImage_"),Id),true,111);
+            Button(Key,Guest->ShipName,CX+74,CY+22,Width-138);
             const auto Count=PC->Interior->GetUnitsOnShip(Guest,0).Num();
-            DrawText(FString::Printf(TEXT("선체 %.0f%% · 탑승 %d명"),Guest->Systems->HullHP*100/FMath::Max(1.f,Guest->Systems->MaxHullHP),Count),Ink,CX+72,CY+50,OVTypography::Font(EOVTextRole::Numeric));
+            DrawText(FString::Printf(TEXT("선체 %.0f%% · 탑승 %d명"),Guest->Systems->HullHP*100/FMath::Max(1.f,Guest->Systems->MaxHullHP),Count),Ink,CX+75,CY+50,OVTypography::Font(EOVTextRole::Numeric));
             if(Ready)Button(CommandId(TEXT("OpsLaunch_"),Id),TEXT("출격"),CX+Width-58,CY+22,54);
         }else if(B.InboundShip.IsValid()){
-            Button(CommandId(TEXT("OpsAbortDock_"),Id),TEXT("접근 취소"),CX+6,CY+25,94);
-            DrawText(B.InboundShip->ShipName,Ink,CX+108,CY+31,OVTypography::Font(EOVTextRole::Body));
+            Button(CommandId(TEXT("OpsAbortDock_"),Id),TEXT("접근 취소"),CX+8,CY+26,94);
+            DrawText(FitLabel(OVTypography::Font(EOVTextRole::Body),B.InboundShip->ShipName,Width-116.f),Ink,CX+108,CY+31,OVTypography::Font(EOVTextRole::Body));
         }else{
             const bool Wing=B.Mode==EOVHangarMode::Aircraft;
             const int32 Assigned=PC->Carrier->Aircraft.FilterByPredicate([Id](const auto& A){return A.HangarId==Id && A.State!=EOVAircraftState::Wrecked;}).Num();
-            if(Wing)Button(CommandId(TEXT("OpsAircraftList_"),Id),FString::Printf(TEXT("함재기 %d대 보기"),Assigned),CX+5,CY+25,132);
-            if(Ready&&!Assigned)Button(CommandId(TEXT("OpsDock_"),Id),TEXT("소형함 수납"),CX+(Wing?140:5),CY+25,105);
-            if(Ready&&!Wing&&Home->Systems->Layout->bAllowAircraftOperations)Button(CommandId(TEXT("OpsWingMode_"),Id),TEXT("함재기용 전환"),CX+116,CY+25,122);
+            if(Wing)Button(CommandId(TEXT("OpsAircraftList_"),Id),FString::Printf(TEXT("함재기 %d대 보기"),Assigned),CX+8,CY+26,132);
+            if(Ready&&!Assigned)Button(CommandId(TEXT("OpsDock_"),Id),TEXT("소형함 수납"),CX+(Wing?143:8),CY+26,105);
+            if(Ready&&!Wing&&Home->Systems->Layout->bAllowAircraftOperations)Button(CommandId(TEXT("OpsWingMode_"),Id),TEXT("함재기용 전환"),CX+118,CY+26,122);
         }
     }
     return true;
@@ -153,32 +155,34 @@ void AOVHUD::DrawShipOperations()
     float Bottom=Height-CommandPanelHeight()-14;
     if(PC->Transport) for(const auto& Shuttle:PC->Transport->Shuttles){
         if(!Shuttle.bDockBlocked || Shuttle.FactionId!=0 || !Shuttle.Ship.IsValid())continue;
-        Bottom-=32;
-        DrawRect(FLinearColor(.12f,.048f,.014f,.98f),12,Bottom,480,30);
-        DrawText(Shuttle.Ship->ShipName+TEXT(" · ")+Shuttle.Reason,FLinearColor(1,.77f,.34f),20,Bottom+5,OVTypography::Font(EOVTextRole::Button));
+        Bottom-=34;
+        DrawPanelFrame(12,Bottom,480,30,FLinearColor(.12f,.044f,.016f,.98f),FLinearColor(1.f,.70f,.24f),false,false,true);
+        DrawRect(FLinearColor(1.f,.70f,.24f),13,Bottom+1,3,28);
+        DrawText(FitLabel(OVTypography::Font(EOVTextRole::Button),Shuttle.Ship->ShipName+TEXT(" · ")+Shuttle.Reason,456.f),FLinearColor(1.f,.82f,.38f),22,Bottom+6,OVTypography::Font(EOVTextRole::Button));
     }
     for(const auto& Op:PC->CrewOperations){
         if(!Op.Origin.IsValid()||!Op.Target.IsValid())continue;
         const int32 N=PC->Mustered(Op);
         const bool Pods=!Op.bTransfer && !Op.Shuttle.IsValid();
         const int32 Lines=Pods?FMath::DivideAndRoundUp(Op.Units.Num(),3):0;
-        const float H=40+(Pods?24+Lines*18:0);
+        const float H=42+(Pods?24+Lines*18:0);
         const float RowY=Bottom-H;
-        DrawRect(FLinearColor(.015f,.045f,.06f,.98f),12,RowY,480,H);
+        DrawPanelFrame(12,RowY,480,H,FLinearColor(.012f,.030f,.052f,.98f),Pods?FLinearColor(1.f,.68f,.22f):FLinearColor(.20f,.86f,.98f),true,false,true);
         AddHitBox(FVector2D(12,RowY)*UIScale,FVector2D(480,H)*UIScale,CommandId(TEXT("OpsCrewBG_"),Op.Serial),true,225);
         if(Pods){
             const bool Shield=Op.Target->Systems->bShieldActive && Op.Target->Systems->Shield>0;
-            DrawText(Shield?TEXT("경고 · 적 쉴드 활성 / 접촉 시 포드 소실"):TEXT("적 쉴드 비활성 · 포드 발사 순서"),Shield?FLinearColor(1,.63f,.2f):FLinearColor(.5f,.95f,.86f),19,RowY+38,OVTypography::Font(EOVTextRole::Body));
+            DrawText(Shield?TEXT("경고 · 적 쉴드 활성 / 접촉 시 포드 소실"):TEXT("적 쉴드 비활성 · 포드 발사 순서"),Shield?FLinearColor(1.f,.63f,.22f):FLinearColor(.42f,.95f,.82f),19,RowY+39,OVTypography::Font(EOVTextRole::Body));
             for(int32 I=0;I<Op.Units.Num();++I){
                 const auto Unit=PC->Interior->GetUnit(Op.Units[I]);
                 const FString Name=Unit.Role==EOVInteriorRole::Trooper?FString::Printf(TEXT("일반병 #%d"),Unit.UnitId):Unit.Name;
                 const FString Label=FString::Printf(TEXT("%02d  %s"),I+1,*Name);
-                DrawText(FitLabel(OVTypography::Font(EOVTextRole::Body),Label,150),FLinearColor::White,19+(I%3)*156,RowY+60+(I/3)*18,OVTypography::Font(EOVTextRole::Body));
+                DrawText(FitLabel(OVTypography::Font(EOVTextRole::Body),Label,150),FLinearColor::White,19+(I%3)*156,RowY+61+(I/3)*18,OVTypography::Font(EOVTextRole::Body));
             }
         }
-        DrawText(FString::Printf(TEXT("%s · %s%s  %d/%d"),Op.bTransfer?TEXT("승하선"):Op.Shuttle.IsValid()?TEXT("승선 준비"):TEXT("포드 탑승"),Op.bTransfer?TEXT(""):TEXT("적 "),*Op.Target->ShipName,N,Op.Units.Num()),FLinearColor::White,18,RowY+9,OVTypography::Font(EOVTextRole::Body));
-        if(!Op.bTransfer && N==Op.Units.Num())Button(CommandId(TEXT("OpsReady_"),Op.Serial),Op.Shuttle.IsValid()?TEXT("출격 확인"):TEXT("발사 확인"),288,RowY+6,100);
-        Button(CommandId(TEXT("OpsCancel_"),Op.Serial),TEXT("취소"),394,RowY+6,80);Bottom=RowY-3;
+        const FString Header=FString::Printf(TEXT("%s · %s%s  %d/%d"),Op.bTransfer?TEXT("승하선"):Op.Shuttle.IsValid()?TEXT("승선 준비"):TEXT("포드 탑승"),Op.bTransfer?TEXT(""):TEXT("적 "),*Op.Target->ShipName,N,Op.Units.Num());
+        DrawText(FitLabel(OVTypography::Font(EOVTextRole::Body),Header,264.f),FLinearColor::White,18,RowY+10,OVTypography::Font(EOVTextRole::Body));
+        if(!Op.bTransfer && N==Op.Units.Num())Button(CommandId(TEXT("OpsReady_"),Op.Serial),Op.Shuttle.IsValid()?TEXT("출격 확인"):TEXT("발사 확인"),288,RowY+7,100,true);
+        Button(CommandId(TEXT("OpsCancel_"),Op.Serial),TEXT("취소"),394,RowY+7,80);Bottom=RowY-5;
     }
     if(!bChoosingTransport&&!bChoosingTransfer)return;
     const float X=ViewportPixels.X/UIScale*.5f-155,Y=100;
@@ -196,10 +200,11 @@ void AOVHUD::DrawShipOperations()
             if(bChoosingTransfer && (H.Carrier==BoardingOrigin || Guest==BoardingOrigin))Choices.Emplace(CommandId(TEXT("OpsCross_"),H.HangarId),Guest==BoardingOrigin?H.Carrier->ShipName:Guest->ShipName);
         }
     }
-    const float H=82+Choices.Num()*32;
-    DrawRect(FLinearColor(.016f,.045f,.065f,1),X,Y,310,H);
+    const float H=86+Choices.Num()*32;
+    DrawPanelFrame(X,Y,310,H,FLinearColor(.010f,.026f,.048f,1.f),FLinearColor(.20f,.88f,1.f),true,true,true);
+    DrawLine(X+10,Y+33,X+300,Y+33,FLinearColor(.16f,.42f,.58f,.75f),1.f);
     AddHitBox(FVector2D(X,Y)*UIScale,FVector2D(310,H)*UIScale,TEXT("OpsBackground"),true,275);
-    DrawText(Choices.IsEmpty()?TEXT("이용 가능한 연결이 없습니다"):bChoosingTransfer?TEXT("옮겨 탈 함선 선택"):TEXT("강습 수단 선택"),FLinearColor::White,X+9,Y+8,OVTypography::Font(EOVTextRole::Heading));
-    float CY=Y+38;for(const auto& Choice:Choices){Button(Choice.Key,Choice.Value,X+10,CY,290);CY+=32;}
+    DrawText(Choices.IsEmpty()?TEXT("이용 가능한 연결이 없습니다"):bChoosingTransfer?TEXT("옮겨 탈 함선 선택"):TEXT("강습 수단 선택"),FLinearColor(.88f,.95f,1.f),X+12,Y+9,OVTypography::Font(EOVTextRole::Heading));
+    float CY=Y+41;for(const auto& Choice:Choices){Button(Choice.Key,Choice.Value,X+10,CY,290);CY+=32;}
     Button(TEXT("OpsCloseRoutes"),TEXT("취소"),X+10,CY,290);
 }

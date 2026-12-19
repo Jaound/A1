@@ -143,6 +143,9 @@ private:
     void HandleOpenScenarios();
 
     UFUNCTION()
+    void HandleCampaign();
+
+    UFUNCTION()
     void HandleOpenSandbox();
 
     UFUNCTION()

@@ -17,7 +17,7 @@ void AOVHUD::DrawPractice()
  const bool done=play->PracticeStep>=play->PracticeStepCount();
  TGuardValue<bool> layer(bDrawingPractice,true);
  const float width=FMath::Min(412.f,float(ViewportPixels.X/UIScale));
- const FLinearColor accent(.18,.82,.95),paper(.018,.038,.067,.96);
+ const FLinearColor accent(.18f,.82f,.95f),paper(.018f,.038f,.067f,.96f);
  const auto body=OVTypography::Font(EOVTextRole::Body);
  const FString tip=play->PracticeInput();
  if(tip!=LastPracticeTip || width!=LastPracticeWidth){
@@ -82,35 +82,50 @@ void AOVHUD::DrawPractice()
     const float below=focus.Y+half.Y+5;
     if(below+height<ViewportPixels.Y/UIScale)y=below;
  }
- DrawRect(paper,x,y,width,height);
- DrawRect(accent,x,y,3,height);
- DrawText(FString::Printf(TEXT("%d장  %s    %d / %d"),play->PracticeChapter+1,*play->PracticeTitle(play->PracticeChapter),FMath::Min(play->PracticeStep+1,play->PracticeStepCount()),play->PracticeStepCount()),accent,x+10,y+3,body);
- DrawText(play->PracticeObjective(),FLinearColor::White,x+10,y+25,OVTypography::Font(EOVTextRole::Heading));
+ DrawPanelFrame(x,y,width,height,FLinearColor(.010f,.022f,.040f,.98f),accent,true,true,true);
+ DrawRect(accent,x,y+2,3,height-4);
+ const int32 stepCount=FMath::Max(1,play->PracticeStepCount());
+ const int32 stepNow=FMath::Min(play->PracticeStep+1,stepCount);
+ DrawText(FString::Printf(TEXT("%d장  %s    %d / %d"),play->PracticeChapter+1,*play->PracticeTitle(play->PracticeChapter),stepNow,stepCount),accent,x+10,y+3,body);
+ const float segGap=3.f, segTotalW=width-68.f, segW=(segTotalW-segGap*(stepCount-1))/stepCount;
+ for(int32 s=0;s<stepCount;++s){
+  const bool finished=s<play->PracticeStep || done;
+  const bool current=!done && s==play->PracticeStep;
+  DrawRect(finished?FLinearColor(.16f,.86f,.72f):current?accent:FLinearColor(.08f,.17f,.26f),x+10+s*(segW+segGap),y+21,segW,2.5f);
+ }
+ DrawText(FitLabel(OVTypography::Font(EOVTextRole::Heading),play->PracticeObjective(),width-68.f),FLinearColor::White,x+10,y+26,OVTypography::Font(EOVTextRole::Heading));
  Button("PracticeHints",play->bPracticeHints?TEXT("접기"):TEXT("힌트"),x+width-52,y+4,46);
  if(play->HasPracticeMarker()){
     FVector2D p;
     if(pc->ProjectWorldLocationToScreen(play->PracticeGoal,p,true)){
        p/=UIScale;
-       DrawText(FString::Printf(TEXT("◇ 이동 목표 · 고도 %.0fm"),play->PracticeGoal.Z/100),accent,p.X-45,p.Y-10,body);
+       const FString MarkerText=FString::Printf(TEXT("◇ 이동 목표 · 고도 %.0fm"),play->PracticeGoal.Z/100);
+       float mw=0,mh=0;GetTextSize(MarkerText,mw,mh,body);
+       DrawPanelFrame(p.X-mw*.5f-8.f,p.Y-14.f,mw+16.f,22.f,FLinearColor(.010f,.026f,.046f,.94f),accent,false,false,false);
+       DrawText(MarkerText,accent,p.X-mw*.5f,p.Y-11.f,body);
     }
  }
  if(!play->bPracticeHints)return;
  if(!play->bPracticeReady && !done && focus.X>=0 && focus.Y>=0){
     for(int side:{-1,1})for(int vertical:{-1,1}){
        const FVector2D corner=focus+FVector2D(side*half.X,vertical*half.Y);
-       DrawLine(corner.X,corner.Y,corner.X-side*10,corner.Y,accent,2);
-       DrawLine(corner.X,corner.Y,corner.X,corner.Y-vertical*8,accent,2);
+       DrawLine(corner.X,corner.Y,corner.X-side*11,corner.Y,accent,2.2f);
+       DrawLine(corner.X,corner.Y,corner.X,corner.Y-vertical*9,accent,2.2f);
     }
  }
  for(int32 i=0;i<PracticeTipLines.Num();++i)
-    DrawText(PracticeTipLines[i],FLinearColor::White,x+10,y+50+i*17,body);
+    DrawText(PracticeTipLines[i],FLinearColor(.86f,.92f,.98f),x+10,y+50+i*17,body);
  if(!play->bPracticeReady && (goal=="Equip"||goal=="Reject"))
     Button("PracticeEquip",goal=="Equip"?TEXT("호환 장비 장착"):TEXT("상위 티어 시험"),x+10,y+status,145);
  else if(play->bPracticeReady||done){
-    DrawLine(x+11,y+status+12,x+15,y+status+16,accent,2.f);
-    DrawLine(x+15,y+status+16,x+22,y+status+7,accent,2.f);
-    DrawText(done?TEXT("완료 기록됨"):TEXT("목표 달성"),accent,x+28,y+status+3,body);
- }else DrawText(pc->bSimulationPaused?TEXT("일시정지 · Space로 재개"):TEXT("실습 중"),accent,x+10,y+status+3,body);
+    DrawPanelFrame(x+10,y+status,width-20,24,FLinearColor(.025f,.11f,.10f,.95f),FLinearColor(.20f,.90f,.68f),false,false,false);
+    DrawLine(x+17,y+status+12,x+21,y+status+16,FLinearColor(.24f,.96f,.72f),2.f);
+    DrawLine(x+21,y+status+16,x+28,y+status+7,FLinearColor(.24f,.96f,.72f),2.f);
+    DrawText(done?TEXT("완료 기록됨"):TEXT("목표 달성"),FLinearColor(.30f,.96f,.74f),x+34,y+status+4,body);
+ }else {
+    DrawPanelFrame(x+10,y+status,width-20,24,FLinearColor(.016f,.038f,.066f,.95f),pc->bSimulationPaused?FLinearColor(1.f,.76f,.25f):FLinearColor(.16f,.42f,.58f),false,false,false);
+    DrawText(pc->bSimulationPaused?TEXT("일시정지 · Space로 재개"):TEXT("실습 진행 중"),pc->bSimulationPaused?FLinearColor(1.f,.82f,.35f):accent,x+18,y+status+4,body);
+ }
  Button("PracticeIndex",TEXT("장 목록"),x+8,y+footer,68);
  Button(done?"PracticeReset":"PracticeRetry",done?TEXT("장 다시 실습"):play->PracticeChapter==8?TEXT("강습 다시 실습"):TEXT("단계 다시 시도"),x+80,y+footer,116);
  if(done&&play->PracticeChapter<8)Button("PracticeFollowing",TEXT("다음 장"),x+width-95,y+footer,88,true);
@@ -119,30 +134,32 @@ void AOVHUD::DrawPractice()
    const float details=y+footer+33;
    Button("PracticeMore",play->bPracticeDetail?TEXT("상세 접기"):play->PracticeChapter==4?TEXT("함종 카드"):TEXT("무장 비교"),x+width-110,details,100);
    if(play->bPracticeDetail){
-    DrawRect(paper,x,details+32,width,detailHeight);
+    DrawPanelFrame(x,details+32,width,detailHeight,FLinearColor(.010f,.024f,.044f,1.f),accent,false,true,true);
     if(play->PracticeChapter==4){
      static const TArray<FName> hulls=OVCalibration::GetHullIds();
      if(!hulls.IsValidIndex(play->PracticeRoleCard))return;
      const FName hull=hulls[play->PracticeRoleCard];
      FOVHullMetadata info;OVCalibration::GetHullMetadata(hull,info);
      const TCHAR* sizes[]={TEXT(""),TEXT("소형"),TEXT("중형"),TEXT("대형"),TEXT("초대형")};
+     DrawPanelFrame(x+8,details+36,112,64,FLinearColor(.012f,.028f,.052f,1.f),FLinearColor(.16f,.42f,.58f,.9f),false,false,false);
      if(auto* picture=HullCardImage(hull)){
         const float aspect=float(picture->SizeX)/FMath::Max(1,picture->SizeY);
-        const float h=FMath::Min(64.f,112.f/aspect);
-        DrawTexture(picture,x+8+(112-h*aspect)*.5f,details+36,h*aspect,h,0,0,1,1);
+        const float h=FMath::Min(60.f,108.f/aspect);
+        DrawTexture(picture,x+8+(112-h*aspect)*.5f,details+36+(64-h)*.5f,h*aspect,h,0,0,1,1);
      }
-     DrawText(OVCalibration::GetHullName(hull)+TEXT(" · ")+sizes[FMath::Clamp(info.SizeClass,0,4)],accent,x+125,details+38,body);
+     DrawText(OVCalibration::GetHullName(hull)+TEXT(" · ")+sizes[FMath::Clamp(info.SizeClass,0,4)],accent,x+126,details+38,body);
      const FString roles=FString::JoinBy(info.RoleTags,TEXT(" · "),[](const FName& tag){return tag.ToString();});
-     DrawText(FitLabel(body,roles,width-133),FLinearColor::White,x+125,details+59,body);
-     DrawText(FString::Printf(TEXT("공격 %d문 · 요격 %d문 · 격납고 최대 %d"),info.AttackMountCount,info.PointDefenseCount,info.MaxHangarInstallations),FLinearColor::White,x+12,details+101,body);
+     DrawText(FitLabel(body,roles,width-136),FLinearColor(.88f,.94f,1.f),x+126,details+59,body);
+     DrawText(FString::Printf(TEXT("공격 %d문 · 요격 %d문 · 격납고 최대 %d"),info.AttackMountCount,info.PointDefenseCount,info.MaxHangarInstallations),FLinearColor(.74f,.86f,.96f),x+12,details+103,body);
      Button("PracticeRole",TEXT("다음 함종"),x+8,details+131,90);
      Button("PracticePilot",TEXT("직접 조종"),x+width-108,details+131,100,true);
     }else{
-     DrawText(TEXT("빔  즉시 판정     함포  직선 탄도     미사일  곡선 접근"),accent,x+8,details+38,body);
+     DrawText(TEXT("빔  즉시 판정     함포  직선 탄도     미사일  곡선 접근"),accent,x+10,details+39,body);
+     DrawLine(x+10,details+63,x+width-10,details+63,FLinearColor(.14f,.34f,.48f,.65f),1.f);
      auto* ship=pc->Selected.Get();if(ship){
       int blind=0,ready=0;for(const auto& m:pc->Combat->GetShipState(ship).Mounts){const auto r=pc->Combat->GetReadiness(ship,m.MountId);blind+=r.Reason==TEXT("MOUNT BLIND ARC");ready+=r.bReady;}
-      DrawText(FString::Printf(TEXT("선택함   사격 가능 %d문   ·   장착면 사각 %d문"),ready,blind),FLinearColor::White,x+8,details+72,body);
-     }DrawText(TEXT("표적의 고도를 바꾸면 상·하부 포탑의 사각이 달라집니다."),FLinearColor::White,x+8,details+98,body);
+      DrawText(FString::Printf(TEXT("선택함   사격 가능 %d문   ·   장착면 사각 %d문"),ready,blind),FLinearColor::White,x+10,details+71,body);
+     }DrawText(TEXT("표적의 고도를 바꾸면 상·하부 포탑의 사각이 달라집니다."),FLinearColor(.74f,.86f,.96f),x+10,details+98,body);
     }
    }
  }

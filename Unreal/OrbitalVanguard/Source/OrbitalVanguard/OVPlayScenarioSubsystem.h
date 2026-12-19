@@ -76,6 +76,8 @@ UCLASS()
 class ORBITALVANGUARD_API UOVPlayScenarioSubsystem : public UWorldSubsystem
 {
     GENERATED_BODY()
+    friend struct FOVCampaignCombat;
+    friend struct FOVCampaignBase;
 public:
 
     UFUNCTION(BlueprintCallable) bool StartPractice(AOVController* PC, int32 Chapter);

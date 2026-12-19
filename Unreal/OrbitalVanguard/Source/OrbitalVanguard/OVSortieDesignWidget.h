@@ -5,6 +5,7 @@
 #include "OVSortieDesignWidget.generated.h"
 
 class AOVShip;
+class SBorder;
 class UOVPlayScenarioSubsystem;
 class UOVShipPreview;
 class UOVTitleScreenWidget;
@@ -29,13 +30,19 @@ public:
     void Configure(UOVTitleScreenWidget* Owner, UOVSortieDesignBoard* Board, FName Action, int32 Part, int32 Hull, const FString& Name, const FString& Detail, int32 Image);
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
+    virtual void NativeOnMouseEnter(const FGeometry&, const FPointerEvent&) override;
+    virtual void NativeOnMouseLeave(const FPointerEvent&) override;
     virtual FReply NativeOnMouseButtonDown(const FGeometry&, const FPointerEvent&) override;
     virtual FReply NativeOnMouseButtonUp(const FGeometry&, const FPointerEvent&) override;
     virtual void NativeOnDragDetected(const FGeometry&, const FPointerEvent&, UDragDropOperation*&) override;
 private:
     TWeakObjectPtr<UOVTitleScreenWidget> Menu;
     TWeakObjectPtr<UOVSortieDesignBoard> SourceBoard;
+    TSharedPtr<SBorder> RootBorder;
     FSlateBrush CardBrush;
+    FSlateBrush NormalFrameBrush;
+    FSlateBrush HoverFrameBrush;
+    FSlateBrush ThumbFrameBrush;
     FName Command;
     FString Caption, Description;
     int32 Value = INDEX_NONE, HullKey = INDEX_NONE, Illustration = 0;

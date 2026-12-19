@@ -109,6 +109,9 @@ struct Module
     int UpgradeLevel = 0;
     Resources Paid;
     Resources Reserved;
+    // A yard expansion reserves the larger footprint immediately. Keep the
+    // previous anchor for cancellation, including across a campaign save.
+    int YardAnchor = 0; // 1 = local -Y port, 2 = local +Y port
 };
 
 inline bool Known(Kind type) { return static_cast<int>(type) >= 0 && type < Kind::Count; }
@@ -118,6 +121,10 @@ inline int Cost(Kind type) { return Def(type).Price.Common; }
 inline double Duration(Kind type) { return Def(type).Seconds; }
 inline bool IsLink(Kind type) { return type == Kind::Corridor || type == Kind::Junction; }
 inline bool HasBay(Kind type) { return Def(type).FlightCells > 0; }
+inline Kind NextYard(Kind type)
+{
+    return type == Kind::Yard ? Kind::YardMedium : type == Kind::YardMedium ? Kind::YardLarge : Kind::Count;
+}
 inline bool Completed(const Module& module) { return module.Remaining <= 0 || module.UpgradeLevel > 0; }
 inline bool InBounds(Cell p) { return p.X>=-24 && p.X<=24 && p.Y>=-24 && p.Y<=24 && p.Z>=-8 && p.Z<=8; }
 inline Cell Rotate(Cell p, int turns)
@@ -229,6 +236,16 @@ public:
         return true;
     }
     Resources Available() const { return Stock; }
+    Resources Deposit(Resources amount)
+    {
+        const auto room = (Capacity() - Stock).Positive();
+        const auto cargo = amount.Positive();
+        const Resources accepted{std::min(room.Common,cargo.Common), std::min(room.Advanced,cargo.Advanced),
+                                 std::min(room.Rare,cargo.Rare)};
+        Stock = Stock + accepted;
+        return accepted;
+    }
+    void SetFullRefund(bool enabled) { FullRefund = enabled; }
     bool Charges() const { return ChargeResources; }
     unsigned ResearchMask() const { return Research; }
     int NextModuleId() const { return NextId; }
@@ -238,13 +255,27 @@ public:
     void SetTestAccounting(bool value) { ChargeResources = value; }
     void FillTestStock() { Stock = Stock + (Capacity() - Stock).Positive(); }
 
-    bool UnlockTestTechnology(Technology tech)
+    bool UnlockTechnology(Technology tech, bool earlyDestroyer = false)
     {
         if (tech <= Technology::None || tech >= Technology::Count) return false;
         const auto& rule = Technologies[static_cast<int>(tech)];
-        if (CoreTier() < rule.CoreTier || !HasTechnology(rule.Prior)) return false;
+        if (CoreTier() < rule.CoreTier && !(earlyDestroyer && tech == Technology::HullMedium)) return false;
+        if (!HasTechnology(rule.Prior)) return false;
         if (!HasTechnology(rule.AdditionalPrior)) return false;
         Research |= 1u << static_cast<int>(tech);
+        return true;
+    }
+    bool UnlockTestTechnology(Technology tech) { return UnlockTechnology(tech); }
+
+    bool GrantCoreUpgrade()
+    {
+        if (CoreTier() >= static_cast<int>(std::size(Cores)) || !UnlockTechnology(Cores[CoreTier()].Required)) return false;
+        auto& core = Items[0];
+        core.Paid = core.Paid + core.Reserved;
+        core.Reserved = {};
+        core.UpgradeLevel = 0;
+        core.Remaining = 0;
+        ++core.Level;
         return true;
     }
 
@@ -337,6 +368,7 @@ public:
         bool attached = false;
         for (const auto& item : Items)
         {
+            if (item.YardAnchor && Connected(candidate,item)) return Error::Dependency;
             attached |= Connected(candidate,item);
             if (IsLink(item.Type)) ++links;
             else if (item.Type != Kind::Core) ++facilities;
@@ -415,12 +447,49 @@ public:
         return true;
     }
 
+    Error ExpandYard(std::size_t index)
+    {
+        if (index >= Items.size() || Items[index].Remaining > 0) return Error::Upgrade;
+        const auto& old = Items[index];
+        const auto target = NextYard(old.Type);
+        if (!Known(target)) return Error::Upgrade;
+        const auto& definition = Def(target);
+        if (CoreTier() < definition.CoreTier) return Error::Tier;
+        if (!HasTechnology(definition.Required)) return Error::Research;
+        if (ActiveFacilities() >= Limits().Concurrent) return Error::Busy;
+        if (!Network(false)[index]) return Error::NoConnection;
+        const auto price = (definition.Price - Def(old.Type).Price).Positive();
+        if (CheckPrice(price) != Error::None) return Error::Funds;
+
+        // Preserve the attached port, not the geometric centre of the new hull.
+        // An occupied opposite port cannot move along with the expanding wall.
+        auto next = old;
+        for (int side : {1,2})
+        {
+            next = old;
+            ResizeYard(next,target,side);
+            if (std::any_of(Items.begin(),Items.end(),[&](const Module& other) {
+                return Connected(old,other) && !Connected(next,other);
+            })) continue;
+            const auto space = CheckSpace(next,static_cast<int>(index));
+            if (space != Error::None) return space;
+            next.YardAnchor = side;
+            next.Remaining = definition.Seconds;
+            next.Reserved = ChargeResources ? price : Resources{};
+            Stock = Stock - next.Reserved;
+            Items[index] = next;
+            InvalidateNetwork();
+            return Error::None;
+        }
+        return Error::Dependency;
+    }
+
     Removal InspectRemoval(std::size_t index, bool cancel) const
     {
         if (index >= Items.size()) return {};
         const auto& item = Items[index];
         if (cancel != (item.Remaining > 0) || (!cancel && item.Type == Kind::Core)) return {};
-        if (item.UpgradeLevel > 0 && cancel) return {Error::None,item.Reserved};
+        if ((item.UpgradeLevel > 0 || item.YardAnchor) && cancel) return {Error::None,item.Reserved};
         auto after = *this;
         after.Items.erase(after.Items.begin()+index);
         after.InvalidateNetwork();
@@ -439,7 +508,7 @@ public:
         if (cancel) preview.Refund = item.Reserved;
         else
         {
-            const auto desired = item.Paid.Refund();
+            const auto desired = FullRefund ? item.Paid : item.Paid.Refund();
             const auto room = (after.Capacity() - Stock).Positive();
             preview.Overflow = (desired - room).Positive();
             preview.Refund = desired - preview.Overflow;
@@ -452,9 +521,15 @@ public:
         const auto preview = InspectRemoval(index,cancel);
         if (preview.Result != Error::None) return false;
         Stock = Stock + preview.Refund;
-        if (cancel && Items[index].UpgradeLevel > 0)
+        if (cancel && (Items[index].UpgradeLevel > 0 || Items[index].YardAnchor))
         {
             auto& item = Items[index];
+            if (item.YardAnchor)
+            {
+                ResizeYard(item,item.Type == Kind::YardLarge ? Kind::YardMedium : Kind::Yard,item.YardAnchor);
+                item.YardAnchor = 0;
+                InvalidateNetwork();
+            }
             item.UpgradeLevel = 0;
             item.Remaining = 0;
             item.Reserved = {};
@@ -502,6 +577,7 @@ public:
                 item.Reserved = {};
                 if (item.UpgradeLevel > 0) item.Level = item.UpgradeLevel;
                 item.UpgradeLevel = 0;
+                item.YardAnchor = 0;
             }
             if (completed) CachedNetwork[0].clear();
             delta -= step;
@@ -519,6 +595,8 @@ public:
         for (std::size_t i=0; i<modules.size(); ++i)
         {
             const auto& item = modules[i];
+            if (item.YardAnchor && (item.YardAnchor < 1 || item.YardAnchor > 2 || item.Remaining <= 0 ||
+                (item.Type != Kind::YardMedium && item.Type != Kind::YardLarge))) return false;
             if (!Known(item.Type) || (i > 0 && item.Type == Kind::Core) || !InBounds(item.Origin) ||
                 item.Turns < 0 || item.Turns >= 4 || item.Id < 1 || item.Id >= nextId ||
                 std::find(ids.begin(), ids.end(), item.Id) != ids.end() ||
@@ -557,6 +635,13 @@ public:
     }
 
 private:
+    static void ResizeYard(Module& item, Kind target, int anchor)
+    {
+        const auto diff = Dimensions(item.Type) - Dimensions(target);
+        item.Origin = item.Origin + Rotate({diff.X,anchor == 2 ? diff.Y : 0,0},item.Turns);
+        item.Type = target;
+    }
+
     void InvalidateNetwork()
     {
         for (auto& network:CachedNetwork) network.clear();
@@ -565,6 +650,7 @@ private:
     std::vector<Module> Items{{Kind::Core,{-2,-2,-2},0,0,1}};
     mutable std::array<std::vector<bool>,2> CachedNetwork;
     bool ChargeResources;
+    bool FullRefund = false;
     Resources Stock{1200,0,0};
     unsigned Research = 0;
     int NextId = 2;

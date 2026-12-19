@@ -7,6 +7,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "OVShip.h"
 #include "Components/UniformGridPanel.h"
+#include "Components/UniformGridSlot.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "OVSortiePlot.h"
@@ -47,24 +48,29 @@
 
 namespace OVStyle
 {
-static const FLinearColor CyanAccent(0.00f, 0.898f, 1.00f, 1.0f);       // #00E5FF
-static const FLinearColor CyanHover(0.20f, 0.93f, 1.00f, 1.0f);        // #33EBFF
-static const FLinearColor CyanPressed(0.00f, 0.72f, 0.82f, 1.0f);      // #00B8D4
-static const FLinearColor DarkText(0.02f, 0.043f, 0.078f, 1.0f);        // #050B14
+static const FLinearColor CyanAccent(0.14f, 0.84f, 0.96f, 1.0f);       // Luminous tactical cyan
+static const FLinearColor PrimaryNormal(0.04f, 0.52f, 0.66f, 1.0f);    // Refined jewel cyan-teal CTA
+static const FLinearColor PrimaryHover(0.10f, 0.66f, 0.80f, 1.0f);     // Bright hover cyan
+static const FLinearColor PrimaryPressed(0.02f, 0.38f, 0.50f, 1.0f);   // Deep pressed teal
+static const FLinearColor PrimaryBorder(0.32f, 0.88f, 0.98f, 1.0f);    // Crisp highlight rim
+static const FLinearColor DarkText(0.005f, 0.012f, 0.024f, 1.0f);      // Deep obsidian ink
 
-static const FLinearColor DarkNavyBg(0.04f, 0.08f, 0.13f, 0.88f);       // #0A1421
-static const FLinearColor DarkNavyHover(0.07f, 0.14f, 0.22f, 0.95f);    // #122438
-static const FLinearColor DarkNavyPressed(0.03f, 0.06f, 0.10f, 0.95f);  // #08101A
-static const FLinearColor DarkNavyDisabled(0.02f, 0.04f, 0.07f, 0.50f);
+static const FLinearColor PanelBg(0.006f, 0.014f, 0.028f, 0.96f);      // Deep obsidian glass panel
+static const FLinearColor InsetBg(0.004f, 0.009f, 0.019f, 0.96f);      // Recessed telemetry card
+static const FLinearColor DarkNavyBg(0.010f, 0.024f, 0.044f, 0.92f);   // Secondary button normal
+static const FLinearColor DarkNavyHover(0.022f, 0.055f, 0.092f, 0.96f);// Secondary button hover
+static const FLinearColor DarkNavyPressed(0.007f, 0.016f, 0.032f, 0.96f);
+static const FLinearColor DarkNavyDisabled(0.005f, 0.010f, 0.018f, 0.55f);
 
-static const FLinearColor SlateBorder(0.12f, 0.18f, 0.26f, 1.0f);      // #1F2E42
-static const FLinearColor CyanBorder(0.00f, 0.898f, 1.00f, 0.9f);       // #00E5FF
-static const FLinearColor SubtleBorder(0.08f, 0.13f, 0.19f, 0.8f);
+static const FLinearColor SlateBorder(0.045f, 0.095f, 0.155f, 1.0f);   // Metallic slate hairline
+static const FLinearColor CyanBorder(0.10f, 0.72f, 0.88f, 0.95f);      // Active cyan outline
+static const FLinearColor SubtleBorder(0.025f, 0.055f, 0.092f, 0.85f); // Recessed hairline
 
-static const FLinearColor TextWhite(0.96f, 0.98f, 1.00f, 1.0f);
-static const FLinearColor TextSlate(0.58f, 0.69f, 0.80f, 1.0f);        // #94A3B8
-static const FLinearColor TextDim(0.40f, 0.50f, 0.60f, 1.0f);          // #64748B
-static const FLinearColor AmberBadge(0.96f, 0.62f, 0.05f, 1.0f);       // #F59E0B
+static const FLinearColor TextWhite(0.95f, 0.97f, 1.00f, 1.0f);
+static const FLinearColor TextSlate(0.42f, 0.55f, 0.68f, 1.0f);
+static const FLinearColor TextDim(0.24f, 0.34f, 0.45f, 1.0f);
+static const FLinearColor AmberBadge(0.96f, 0.64f, 0.12f, 1.0f);
+static const FLinearColor CrimsonAccent(0.92f, 0.30f, 0.24f, 1.0f);
 static const FLinearColor PurpleBadge(0.76f, 0.52f, 1.00f, 1.0f);
 
 static const FIntPoint ResolutionPresets[] = {
@@ -105,10 +111,10 @@ inline FSlateBrush MakeRoundedBoxBrush(
 inline FButtonStyle MakePrimaryButtonStyle()
 {
     FButtonStyle Style;
-    Style.Normal = MakeRoundedBoxBrush(CyanAccent, CyanAccent, 6.0f, 1.0f);
-    Style.Hovered = MakeRoundedBoxBrush(CyanHover, FLinearColor::White, 6.0f, 1.5f);
-    Style.Pressed = MakeRoundedBoxBrush(CyanPressed, CyanPressed, 6.0f, 1.0f);
-    Style.Disabled = MakeRoundedBoxBrush(FLinearColor(0.1f, 0.2f, 0.25f, 0.4f), SubtleBorder, 6.0f, 1.0f);
+    Style.Normal = MakeRoundedBoxBrush(PrimaryNormal, PrimaryBorder, 5.0f, 1.2f);
+    Style.Hovered = MakeRoundedBoxBrush(PrimaryHover, FLinearColor(0.65f, 0.96f, 1.0f, 1.0f), 5.0f, 1.5f);
+    Style.Pressed = MakeRoundedBoxBrush(PrimaryPressed, CyanBorder, 5.0f, 1.0f);
+    Style.Disabled = MakeRoundedBoxBrush(FLinearColor(0.03f, 0.06f, 0.09f, 0.50f), SubtleBorder, 5.0f, 1.0f);
     return Style;
 }
 
@@ -116,12 +122,24 @@ inline FButtonStyle MakeSecondaryButtonStyle(bool bSelected = false)
 {
     FButtonStyle Style;
     const FLinearColor BorderCol = bSelected ? CyanBorder : SlateBorder;
-    const FLinearColor BgCol = bSelected ? FLinearColor(0.04f, 0.15f, 0.26f, 0.95f) : DarkNavyBg;
-    Style.Normal = MakeRoundedBoxBrush(BgCol, BorderCol, 6.0f, bSelected ? 1.5f : 1.0f);
-    Style.Hovered = MakeRoundedBoxBrush(DarkNavyHover, CyanBorder, 6.0f, 1.5f);
-    Style.Pressed = MakeRoundedBoxBrush(DarkNavyPressed, CyanAccent, 6.0f, 1.0f);
-    Style.Disabled = MakeRoundedBoxBrush(DarkNavyDisabled, SubtleBorder, 6.0f, 1.0f);
+    const FLinearColor BgCol = bSelected ? FLinearColor(0.016f, 0.075f, 0.125f, 0.96f) : DarkNavyBg;
+    Style.Normal = MakeRoundedBoxBrush(BgCol, BorderCol, 5.0f, bSelected ? 1.5f : 1.0f);
+    Style.Hovered = MakeRoundedBoxBrush(DarkNavyHover, CyanBorder, 5.0f, 1.4f);
+    Style.Pressed = MakeRoundedBoxBrush(DarkNavyPressed, CyanAccent, 5.0f, 1.0f);
+    Style.Disabled = MakeRoundedBoxBrush(DarkNavyDisabled, SubtleBorder, 5.0f, 1.0f);
     return Style;
+}
+
+inline UBorder* MakeAccentBar(UWidgetTree* Tree, const FLinearColor& Color, float Height = 2.0f, float Width = 0.0f)
+{
+    UBorder* Bar = Tree->ConstructWidget<UBorder>();
+    Bar->SetBrush(MakeRoundedBoxBrush(Color, FLinearColor::Transparent, 1.0f, 0.0f));
+    Bar->SetPadding(FMargin(0.f));
+    USizeBox* Box = Tree->ConstructWidget<USizeBox>();
+    Box->SetHeightOverride(Height);
+    if (Width > 0.f) Box->SetWidthOverride(Width);
+    Bar->SetContent(Box);
+    return Bar;
 }
 
 UTextBlock* MakeLabel(UWidgetTree* Tree, const FString& Text, int32 Size, const FLinearColor& Color, bool bBold = false, EOVTextRole Role = EOVTextRole::Body)
@@ -266,9 +284,9 @@ void UOVTitleScreenWidget::EnsureGradientTexture()
         for (int32 X = 0; X < TexWidth; ++X)
         {
             const float U = (float)X / (float)(TexWidth - 1);
-            const float Falloff = FMath::Clamp(1.0f - FMath::Pow(U, 1.45f), 0.0f, 1.0f);
-            const uint8 Alpha = (uint8)(Falloff * 235.f);
-            Pixels[Y * TexWidth + X] = FColor(10, 18, 30, Alpha);
+            const float Falloff = FMath::Clamp(1.0f - FMath::Pow(U, 1.75f), 0.0f, 1.0f);
+            const uint8 Alpha = (uint8)(Falloff * 232.f);
+            Pixels[Y * TexWidth + X] = FColor(6, 12, 22, Alpha);
         }
     }
     ScrimGradientTexture->GetPlatformData()->Mips[0].BulkData.Unlock();
@@ -297,13 +315,13 @@ void UOVTitleScreenWidget::BuildProgrammaticTree()
 
     // Layer 2: Left Menu Scrim (UBackgroundBlur + Horizontal Gradient Scrim Brush)
     USizeBox* LeftScrimBox = WidgetTree->ConstructWidget<USizeBox>();
-    LeftScrimBox->SetWidthOverride(500.f);
+    LeftScrimBox->SetWidthOverride(488.f);
 
     UOverlay* ScrimStack = WidgetTree->ConstructWidget<UOverlay>();
     LeftScrimBox->SetContent(ScrimStack);
 
     UBackgroundBlur* BlurEffect = WidgetTree->ConstructWidget<UBackgroundBlur>();
-    BlurEffect->SetBlurStrength(20.0f);
+    BlurEffect->SetBlurStrength(14.0f);
     BlurEffect->SetApplyAlphaToBlur(true);
     if (UOverlaySlot* BlurSlot = ScrimStack->AddChildToOverlay(BlurEffect))
     {
@@ -325,23 +343,34 @@ void UOVTitleScreenWidget::BuildProgrammaticTree()
     UVerticalBox* LeftMenuVBox = WidgetTree->ConstructWidget<UVerticalBox>();
     if (UOverlaySlot* ContentSlot = ScrimStack->AddChildToOverlay(LeftMenuVBox))
     {
-        ContentSlot->SetPadding(FMargin(44.f, 34.f, 40.f, 30.f));
+        ContentSlot->SetPadding(FMargin(44.f, 38.f, 40.f, 30.f));
         ContentSlot->SetHorizontalAlignment(HAlign_Fill);
         ContentSlot->SetVerticalAlignment(VAlign_Fill);
     }
 
+    if (UVerticalBoxSlot* AccentBarSlot = LeftMenuVBox->AddChildToVerticalBox(OVStyle::MakeAccentBar(WidgetTree, OVStyle::CyanAccent, 2.5f, 52.f)))
+    {
+        AccentBarSlot->SetHorizontalAlignment(HAlign_Left);
+        AccentBarSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
+    }
+
+    LeftMenuVBox->AddChildToVerticalBox(OVStyle::MakeLabel(
+        WidgetTree, TEXT("TACTICAL SPACE FLEET COMMAND"), 10, OVStyle::CyanAccent, true))
+        ->SetPadding(FMargin(0.f, 0.f, 0.f, 2.f));
+
     UTextBlock* TitleLabel = OVStyle::MakeLabel(
         WidgetTree, TEXT("ORBITAL VANGUARD"), 0, OVStyle::TextWhite, false, EOVTextRole::Logo);
-    LeftMenuVBox->AddChildToVerticalBox(TitleLabel)->SetPadding(FMargin(0.f, 6.f, 0.f, 10.f));
+    LeftMenuVBox->AddChildToVerticalBox(TitleLabel)->SetPadding(FMargin(0.f, 2.f, 0.f, 10.f));
 
     LeftMenuVBox->AddChildToVerticalBox(OVStyle::MakeLabel(
         WidgetTree, TEXT("3D 우주 함대전과 함선 내부 2D 강습 작전을 단일 시뮬레이션으로 지휘합니다."), 13, OVStyle::TextSlate, false))
         ->SetPadding(FMargin(0.f, 0.f, 0.f, 26.f));
 
-    UButton* StartBtn = OVStyle::MakeMenuButton(WidgetTree, LeftMenuVBox, TEXT("작전 개시 · 임무 선택"), TEXT(">"), true);
+    UButton* StartBtn = OVStyle::MakeMenuButton(WidgetTree, LeftMenuVBox, TEXT("작전 개시 · 임무 선택"), TEXT("▷"), true);
     StartBtn->OnClicked.AddDynamic(this, &UOVTitleScreenWidget::HandleOpenScenarios);
 
-    OVStyle::MakeMenuButton(WidgetTree, LeftMenuVBox, TEXT("캠페인"), TEXT("준비 중"), false, true);
+    auto* CampaignBtn = OVStyle::MakeMenuButton(WidgetTree, LeftMenuVBox, TEXT("캠페인"), TEXT("솔라리스 수복 전역"), false);
+    CampaignBtn->OnClicked.AddDynamic(this, &UOVTitleScreenWidget::HandleCampaign);
 
     UButton* SandboxBtn = OVStyle::MakeMenuButton(WidgetTree, LeftMenuVBox, TEXT("자유 전투 시험장"), TEXT("자유 배치"), false);
     SandboxBtn->OnClicked.AddDynamic(this, &UOVTitleScreenWidget::HandleOpenSandbox);
@@ -387,8 +416,8 @@ void UOVTitleScreenWidget::BuildProgrammaticTree()
     // =========================================================================
     ScenarioPanelContainer = WidgetTree->ConstructWidget<UBorder>();
     ScenarioPanelContainer->SetBrush(OVStyle::MakeRoundedBoxBrush(
-        FLinearColor(0.025f, 0.055f, 0.095f, 0.94f), OVStyle::SlateBorder, 8.0f, 1.0f));
-    ScenarioPanelContainer->SetPadding(FMargin(28.f, 22.f, 28.f, 24.f));
+        OVStyle::PanelBg, OVStyle::CyanBorder, 8.0f, 1.2f));
+    ScenarioPanelContainer->SetPadding(FMargin(28.f, 20.f, 28.f, 22.f));
     ScenarioPanelContainer->SetVisibility(ESlateVisibility::Collapsed);
 
     UScaleBox* FitBriefing = WidgetTree->ConstructWidget<UScaleBox>();
@@ -403,15 +432,18 @@ void UOVTitleScreenWidget::BuildProgrammaticTree()
     FitSlot->SetVerticalAlignment(VAlign_Fill);
 
     USizeBox* ModalCardBox = WidgetTree->ConstructWidget<USizeBox>();
-    ModalCardBox->SetWidthOverride(1130.f);
-    ModalCardBox->SetHeightOverride(710.f);
+    ModalCardBox->SetWidthOverride(1140.f);
+    ModalCardBox->SetHeightOverride(716.f);
     ScenarioPanelContainer->SetContent(ModalCardBox);
 
     UVerticalBox* ModalVBox = WidgetTree->ConstructWidget<UVerticalBox>();
     ModalCardBox->SetContent(ModalVBox);
 
+    ModalVBox->AddChildToVerticalBox(OVStyle::MakeAccentBar(WidgetTree, OVStyle::CyanAccent, 2.0f))
+        ->SetPadding(FMargin(0.f, 0.f, 0.f, 14.f));
+
     UHorizontalBox* ModalHeader = WidgetTree->ConstructWidget<UHorizontalBox>();
-    ModalVBox->AddChildToVerticalBox(ModalHeader)->SetPadding(FMargin(0.f, 0.f, 0.f, 16.f));
+    ModalVBox->AddChildToVerticalBox(ModalHeader)->SetPadding(FMargin(0.f, 0.f, 0.f, 14.f));
 
     UVerticalBox* HeaderTitles = WidgetTree->ConstructWidget<UVerticalBox>();
     ModalHeader->AddChildToHorizontalBox(HeaderTitles)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -419,27 +451,37 @@ void UOVTitleScreenWidget::BuildProgrammaticTree()
         WidgetTree, FString::Printf(TEXT("임무 선택  ·  %d종"), UOVPlayScenarioSubsystem::Definitions().Num()),
         20, OVStyle::TextWhite, true));
     HeaderTitles->AddChildToVerticalBox(OVStyle::MakeLabel(
-        WidgetTree, TEXT("임무를 선택하고 아군 편성과 목표를 확인하세요."), 11, OVStyle::TextDim, false))
+        WidgetTree, TEXT("작전을 선택하고 아군 편성, 난이도 및 목표를 확인한 뒤 출격하세요."), 12, OVStyle::TextSlate, false))
         ->SetPadding(FMargin(0.f, 3.f, 0.f, 0.f));
-
-
 
     UButton* DifficultyButton=WidgetTree->ConstructWidget<UButton>();
     DifficultyButton->SetStyle(OVStyle::MakeSecondaryButtonStyle(false));
-    DifficultyText=OVStyle::MakeLabel(WidgetTree,TEXT("난이도 · 보통"),14,OVStyle::TextWhite,true);
-    DifficultyButton->AddChild(DifficultyText);
+    DifficultyText=OVStyle::MakeLabel(WidgetTree,TEXT("난이도 · 보통"),13,OVStyle::CyanAccent,true);
+    DifficultyText->SetAutoWrapText(false);
+    if (UButtonSlot* DiffBtnSlot = Cast<UButtonSlot>(DifficultyButton->AddChild(DifficultyText)))
+    {
+        DiffBtnSlot->SetPadding(FMargin(14.f, 7.f));
+    }
     DifficultyButton->OnClicked.AddDynamic(this,&UOVTitleScreenWidget::CycleScenarioDifficulty);
-    ModalHeader->AddChildToHorizontalBox(DifficultyButton)->SetVerticalAlignment(VAlign_Top);
+    if (UHorizontalBoxSlot* DiffSlot = ModalHeader->AddChildToHorizontalBox(DifficultyButton))
+    {
+        DiffSlot->SetPadding(FMargin(8.f, 0.f, 8.f, 0.f));
+        DiffSlot->SetVerticalAlignment(VAlign_Center);
+    }
 
     UButton* BackToTitleBtn = WidgetTree->ConstructWidget<UButton>();
     BackToTitleBtn->SetStyle(OVStyle::MakeSecondaryButtonStyle(false));
-    CardReturnLabel = OVStyle::MakeLabel(WidgetTree, TEXT("타이틀로"), 14, OVStyle::TextWhite, true);
-    BackToTitleBtn->AddChild(CardReturnLabel);
+    CardReturnLabel = OVStyle::MakeLabel(WidgetTree, TEXT("타이틀로"), 13, OVStyle::TextWhite, true);
+    CardReturnLabel->SetAutoWrapText(false);
+    if (UButtonSlot* BackBtnSlot = Cast<UButtonSlot>(BackToTitleBtn->AddChild(CardReturnLabel)))
+    {
+        BackBtnSlot->SetPadding(FMargin(14.f, 7.f));
+    }
     BackToTitleBtn->OnClicked.AddDynamic(this, &UOVTitleScreenWidget::HandleBackToTitle);
     if (UHorizontalBoxSlot* BackSlot = ModalHeader->AddChildToHorizontalBox(BackToTitleBtn))
     {
-        BackSlot->SetPadding(FMargin(12.f, 4.f));
-        BackSlot->SetVerticalAlignment(VAlign_Top);
+        BackSlot->SetPadding(FMargin(4.f, 0.f, 0.f, 0.f));
+        BackSlot->SetVerticalAlignment(VAlign_Center);
     }
 
     UHorizontalBox* MainSplit = WidgetTree->ConstructWidget<UHorizontalBox>();
@@ -449,12 +491,17 @@ void UOVTitleScreenWidget::BuildProgrammaticTree()
     }
 
     USizeBox* LeftListWidth = WidgetTree->ConstructWidget<USizeBox>();
-    LeftListWidth->SetWidthOverride(320.f);
+    LeftListWidth->SetWidthOverride(332.f);
     MainSplit->AddChildToHorizontalBox(LeftListWidth);
+
+    UBorder* ListFrame = WidgetTree->ConstructWidget<UBorder>();
+    ListFrame->SetBrush(OVStyle::MakeRoundedBoxBrush(OVStyle::InsetBg, OVStyle::SubtleBorder, 6.0f, 1.0f));
+    ListFrame->SetPadding(FMargin(8.f, 8.f));
+    LeftListWidth->SetContent(ListFrame);
 
     ScenarioListBox = WidgetTree->ConstructWidget<UVerticalBox>();
     auto* SceneScroll = WidgetTree->ConstructWidget<UScrollBox>();
-    LeftListWidth->SetContent(SceneScroll);
+    ListFrame->SetContent(SceneScroll);
     SceneScroll->AddChild(ScenarioListBox);
 
     for (const FOVPlaySceneDefinition& Def : UOVPlayScenarioSubsystem::Definitions())
@@ -510,8 +557,8 @@ void UOVTitleScreenWidget::BuildProgrammaticTree()
 
     UBorder* BriefingBorder = WidgetTree->ConstructWidget<UBorder>();
     BriefingBorder->SetBrush(OVStyle::MakeRoundedBoxBrush(
-        FLinearColor(0.018f, 0.038f, 0.068f, 0.88f), OVStyle::SlateBorder, 6.0f, 1.0f));
-    BriefingBorder->SetPadding(FMargin(20.f, 18.f));
+        OVStyle::InsetBg, OVStyle::SlateBorder, 6.0f, 1.0f));
+    BriefingBorder->SetPadding(FMargin(20.f, 16.f));
     RightCardWidth->SetContent(BriefingBorder);
 
     UVerticalBox* BriefingBox = WidgetTree->ConstructWidget<UVerticalBox>();
@@ -519,46 +566,65 @@ void UOVTitleScreenWidget::BuildProgrammaticTree()
 
     ScenarioPhoto = WidgetTree->ConstructWidget<UImage>();
     USizeBox* PhotoFrame = WidgetTree->ConstructWidget<USizeBox>();
-    PhotoFrame->SetHeightOverride(185);
+    PhotoFrame->SetHeightOverride(186.f);
     UScaleBox* PhotoFit = WidgetTree->ConstructWidget<UScaleBox>();
     PhotoFit->SetStretch(EStretch::ScaleToFit);
     PhotoFit->SetContent(ScenarioPhoto);
     PhotoFrame->SetContent(PhotoFit);
-    BriefingBox->AddChildToVerticalBox(PhotoFrame)->SetPadding(FMargin(0,0,0,10));
+    UBorder* PhotoBezel = WidgetTree->ConstructWidget<UBorder>();
+    PhotoBezel->SetBrush(OVStyle::MakeRoundedBoxBrush(FLinearColor(0.002f, 0.005f, 0.012f, 1.0f), OVStyle::SlateBorder, 5.0f, 1.0f));
+    PhotoBezel->SetPadding(FMargin(3.f));
+    PhotoBezel->SetContent(PhotoFrame);
+    BriefingBox->AddChildToVerticalBox(PhotoBezel)->SetPadding(FMargin(0, 0, 0, 12));
 
     UHorizontalBox* BriefHeader = WidgetTree->ConstructWidget<UHorizontalBox>();
-    BriefingBox->AddChildToVerticalBox(BriefHeader)->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
+    BriefingBox->AddChildToVerticalBox(BriefHeader)->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
 
     ScenarioTitleText = OVStyle::MakeLabel(WidgetTree, TEXT("200코스트 함대전"), 22, OVStyle::TextWhite, true);
+    ScenarioTitleText->SetAutoWrapText(false);
     BriefHeader->AddChildToHorizontalBox(ScenarioTitleText);
 
     USpacer* BriefSpacer = WidgetTree->ConstructWidget<USpacer>();
     BriefHeader->AddChildToHorizontalBox(BriefSpacer)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 
-    ScenarioBadgeText = OVStyle::MakeLabel(WidgetTree, TEXT("즉시 출격 가능"), 11, OVStyle::CyanAccent, true);
+    ScenarioBadgeText = OVStyle::MakeLabel(WidgetTree, TEXT("즉시 출격 가능"), 12, OVStyle::CyanAccent, true);
     BriefHeader->AddChildToHorizontalBox(ScenarioBadgeText)->SetVerticalAlignment(VAlign_Center);
 
     ScenarioObjectiveText = OVStyle::MakeLabel(
         WidgetTree, TEXT(""), 13, OVStyle::TextSlate, false);
-    BriefingBox->AddChildToVerticalBox(ScenarioObjectiveText)->SetPadding(FMargin(0.f, 0.f, 0.f, 16.f));
+    BriefingBox->AddChildToVerticalBox(ScenarioObjectiveText)->SetPadding(FMargin(0.f, 0.f, 0.f, 14.f));
 
     UBorder* MetricsCard = WidgetTree->ConstructWidget<UBorder>();
     MetricsCard->SetBrush(OVStyle::MakeRoundedBoxBrush(
-        FLinearColor(0.010f, 0.020f, 0.038f, 0.95f), OVStyle::SubtleBorder, 4.0f, 1.0f));
+        OVStyle::DarkNavyBg, OVStyle::SlateBorder, 5.0f, 1.0f));
     MetricsCard->SetPadding(FMargin(16.f, 10.f));
-    BriefingBox->AddChildToVerticalBox(MetricsCard)->SetPadding(FMargin(0.f, 0.f, 0.f, 16.f));
+    BriefingBox->AddChildToVerticalBox(MetricsCard)->SetPadding(FMargin(0.f, 0.f, 0.f, 14.f));
 
     UHorizontalBox* MetricsHBox = WidgetTree->ConstructWidget<UHorizontalBox>();
     MetricsCard->SetContent(MetricsHBox);
 
-    auto AddMetricCol = [this, &MetricsHBox](const FString& Label, TObjectPtr<UTextBlock>& ValPtr, EOVTextRole Role=EOVTextRole::Numeric)
+    int32 MetricIndex = 0;
+    auto AddMetricCol = [this, &MetricsHBox, &MetricIndex](const FString& Label, TObjectPtr<UTextBlock>& ValPtr, EOVTextRole Role=EOVTextRole::Numeric)
     {
+        if (MetricIndex++ > 0)
+        {
+            UBorder* Divider = WidgetTree->ConstructWidget<UBorder>();
+            Divider->SetBrush(OVStyle::MakeRoundedBoxBrush(OVStyle::SubtleBorder, FLinearColor::Transparent, 0.f, 0.f));
+            USizeBox* DivSize = WidgetTree->ConstructWidget<USizeBox>();
+            DivSize->SetWidthOverride(1.f);
+            Divider->SetContent(DivSize);
+            if (UHorizontalBoxSlot* DivSlot = MetricsHBox->AddChildToHorizontalBox(Divider))
+            {
+                DivSlot->SetPadding(FMargin(14.f, 2.f));
+                DivSlot->SetVerticalAlignment(VAlign_Fill);
+            }
+        }
         UVerticalBox* Col = WidgetTree->ConstructWidget<UVerticalBox>();
-        UTextBlock* MetricTitle=OVStyle::MakeLabel(WidgetTree, Label, 11, OVStyle::TextDim, false);
+        UTextBlock* MetricTitle=OVStyle::MakeLabel(WidgetTree, Label, 11, OVStyle::TextSlate, false);
         Col->AddChildToVerticalBox(MetricTitle);
-        ValPtr = OVStyle::MakeLabel(WidgetTree, TEXT("-"), 17, OVStyle::TextWhite, false, Role);
-        ValPtr->SetJustification(ETextJustify::Right);
-        Col->AddChildToVerticalBox(ValPtr)->SetPadding(FMargin(0.f, 2.f, 0.f, 0.f));
+        ValPtr = OVStyle::MakeLabel(WidgetTree, TEXT("-"), 16, OVStyle::CyanAccent, true, Role);
+        ValPtr->SetJustification(ETextJustify::Left);
+        Col->AddChildToVerticalBox(ValPtr)->SetPadding(FMargin(0.f, 3.f, 0.f, 0.f));
         if (UHorizontalBoxSlot* ColSlot = MetricsHBox->AddChildToHorizontalBox(Col))
         {
             ColSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -571,14 +637,19 @@ void UOVTitleScreenWidget::BuildProgrammaticTree()
 
     ScenarioRosterTitle=OVStyle::MakeLabel(WidgetTree, TEXT("아군 출격 편성"), 12, OVStyle::CyanAccent, true);
     BriefingBox->AddChildToVerticalBox(ScenarioRosterTitle)
-        ->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
+        ->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
+
+    UBorder* RosterFrame = WidgetTree->ConstructWidget<UBorder>();
+    RosterFrame->SetBrush(OVStyle::MakeRoundedBoxBrush(OVStyle::DarkNavyBg, OVStyle::SubtleBorder, 5.0f, 1.0f));
+    RosterFrame->SetPadding(FMargin(14.f, 10.f));
+    if (UVerticalBoxSlot* RosterFrameSlot = BriefingBox->AddChildToVerticalBox(RosterFrame))
+    {
+        RosterFrameSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        RosterFrameSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 14.f));
+    }
 
     UHorizontalBox* RosterSplit = WidgetTree->ConstructWidget<UHorizontalBox>();
-    if (UVerticalBoxSlot* RosterSlot = BriefingBox->AddChildToVerticalBox(RosterSplit))
-    {
-        RosterSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-        RosterSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 14.f));
-    }
+    RosterFrame->SetContent(RosterSplit);
 
     RosterColLeft = WidgetTree->ConstructWidget<UVerticalBox>();
     if (UHorizontalBoxSlot* RosterLSlot = RosterSplit->AddChildToHorizontalBox(RosterColLeft))
@@ -601,13 +672,16 @@ void UOVTitleScreenWidget::BuildProgrammaticTree()
 
     LaunchScenarioButton = WidgetTree->ConstructWidget<UButton>();
     LaunchScenarioButton->SetStyle(OVStyle::MakePrimaryButtonStyle());
-    UTextBlock* LaunchText = OVStyle::MakeLabel(WidgetTree, TEXT("작전 출격  ▷"), 17, OVStyle::DarkText, true);
+    UTextBlock* LaunchText = OVStyle::MakeLabel(WidgetTree, TEXT("작전 출격  ▷"), 16, OVStyle::DarkText, true);
     LaunchText->SetAutoWrapText(false);
-    LaunchScenarioButton->AddChild(LaunchText);
+    if (UButtonSlot* LaunchBtnSlot = Cast<UButtonSlot>(LaunchScenarioButton->AddChild(LaunchText)))
+    {
+        LaunchBtnSlot->SetPadding(FMargin(28.f, 10.f));
+    }
     LaunchScenarioButton->OnClicked.AddDynamic(this, &UOVTitleScreenWidget::HandleLaunchSelectedScenario);
     if (UHorizontalBoxSlot* LaunchSlot = BottomActionRow->AddChildToHorizontalBox(LaunchScenarioButton))
     {
-        LaunchSlot->SetPadding(FMargin(18.f, 8.f));
+        LaunchSlot->SetPadding(FMargin(0.f, 2.f));
         LaunchSlot->SetVerticalAlignment(VAlign_Center);
     }
 
@@ -626,33 +700,65 @@ void UOVTitleScreenWidget::BuildSettingsModal(UOverlay* RootOverlay)
 {
     SettingsPanelContainer = WidgetTree->ConstructWidget<UBorder>();
     SettingsPanelContainer->SetBrush(OVStyle::MakeRoundedBoxBrush(
-        FLinearColor(0.025f, 0.055f, 0.095f, 0.96f), OVStyle::SlateBorder, 8.0f, 1.0f));
-    SettingsPanelContainer->SetPadding(FMargin(28.f, 22.f));
+        FLinearColor(0.002f, 0.005f, 0.012f, 0.72f), FLinearColor::Transparent, 0.0f, 0.0f));
+    SettingsPanelContainer->SetPadding(FMargin(24.f));
+    SettingsPanelContainer->SetHorizontalAlignment(HAlign_Center);
+    SettingsPanelContainer->SetVerticalAlignment(VAlign_Center);
     SettingsPanelContainer->SetVisibility(ESlateVisibility::Collapsed);
 
     if (UOverlaySlot* SettingsSlot = RootOverlay->AddChildToOverlay(SettingsPanelContainer))
     {
-        SettingsSlot->SetHorizontalAlignment(HAlign_Center);
-        SettingsSlot->SetVerticalAlignment(VAlign_Center);
+        SettingsSlot->SetHorizontalAlignment(HAlign_Fill);
+        SettingsSlot->SetVerticalAlignment(VAlign_Fill);
     }
 
+    UScaleBox* SettingsFit = WidgetTree->ConstructWidget<UScaleBox>();
+    SettingsFit->SetStretch(EStretch::ScaleToFit);
+    SettingsFit->SetStretchDirection(EStretchDirection::DownOnly);
+    SettingsPanelContainer->SetContent(SettingsFit);
+
+    UBorder* SettingsCard = WidgetTree->ConstructWidget<UBorder>();
+    SettingsCard->SetBrush(OVStyle::MakeRoundedBoxBrush(OVStyle::PanelBg, OVStyle::CyanBorder, 8.0f, 1.2f));
+    SettingsCard->SetPadding(FMargin(28.f, 20.f, 28.f, 22.f));
+    SettingsFit->SetContent(SettingsCard);
+
     USizeBox* SettingsSize = WidgetTree->ConstructWidget<USizeBox>();
-    SettingsSize->SetWidthOverride(640.f);
-    SettingsPanelContainer->SetContent(SettingsSize);
+    SettingsSize->SetWidthOverride(670.f);
+    SettingsCard->SetContent(SettingsSize);
 
     UVerticalBox* SettingsBox = WidgetTree->ConstructWidget<UVerticalBox>();
     SettingsSize->SetContent(SettingsBox);
 
-    SettingsBox->AddChildToVerticalBox(OVStyle::MakeLabel(
-        WidgetTree, TEXT("환경 설정 · 화면 / 그래픽 / 오디오 / UI"), 20, OVStyle::TextWhite, true))
+    SettingsBox->AddChildToVerticalBox(OVStyle::MakeAccentBar(WidgetTree, OVStyle::CyanAccent, 2.0f))
         ->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
 
-    auto AddCycleRow = [&](const FString& RowLabel, TObjectPtr<UTextBlock>& OutValueText, UButton*& OutButton)
+    SettingsBox->AddChildToVerticalBox(OVStyle::MakeLabel(
+        WidgetTree, TEXT("환경 설정"), 21, OVStyle::TextWhite, true));
+    SettingsBox->AddChildToVerticalBox(OVStyle::MakeLabel(
+        WidgetTree, TEXT("화면 · 그래픽 품질 · 오디오 볼륨 · UI 배율"), 12, OVStyle::TextSlate, false))
+        ->SetPadding(FMargin(0.f, 2.f, 0.f, 14.f));
+
+    auto MakeSection = [&](const FString& Heading) -> UVerticalBox*
+    {
+        UBorder* Card = WidgetTree->ConstructWidget<UBorder>();
+        Card->SetBrush(OVStyle::MakeRoundedBoxBrush(OVStyle::InsetBg, OVStyle::SubtleBorder, 6.0f, 1.0f));
+        Card->SetPadding(FMargin(16.f, 12.f));
+        SettingsBox->AddChildToVerticalBox(Card)->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
+        UVerticalBox* Inner = WidgetTree->ConstructWidget<UVerticalBox>();
+        Card->SetContent(Inner);
+        Inner->AddChildToVerticalBox(OVStyle::MakeLabel(WidgetTree, Heading, 11, OVStyle::CyanAccent, true))
+            ->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
+        return Inner;
+    };
+
+    UVerticalBox* DisplaySec = MakeSection(TEXT("화면 · 그래픽"));
+
+    auto AddCycleRow = [&](UVerticalBox* Target, const FString& RowLabel, TObjectPtr<UTextBlock>& OutValueText, UButton*& OutButton)
     {
         UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
-        SettingsBox->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.f, 4.f));
+        Target->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.f, 3.5f));
 
-        UTextBlock* Label = OVStyle::MakeLabel(WidgetTree, RowLabel, 13, OVStyle::TextSlate, true);
+        UTextBlock* Label = OVStyle::MakeLabel(WidgetTree, RowLabel, 13, OVStyle::TextWhite, false);
         Label->SetAutoWrapText(false);
         if (UHorizontalBoxSlot* LSlot = Row->AddChildToHorizontalBox(Label))
         {
@@ -664,10 +770,13 @@ void UOVTitleScreenWidget::BuildSettingsModal(UOverlay* RootOverlay)
         OutButton->SetStyle(OVStyle::MakeSecondaryButtonStyle(false));
         OutValueText = OVStyle::MakeLabel(WidgetTree, TEXT("-"), 13, OVStyle::CyanAccent, true);
         OutValueText->SetAutoWrapText(false);
-        OutButton->AddChild(OutValueText);
+        if (UButtonSlot* BtnSlot = Cast<UButtonSlot>(OutButton->AddChild(OutValueText)))
+        {
+            BtnSlot->SetPadding(FMargin(12.f, 6.f));
+        }
 
         USizeBox* BtnWidth = WidgetTree->ConstructWidget<USizeBox>();
-        BtnWidth->SetWidthOverride(220.f);
+        BtnWidth->SetWidthOverride(230.f);
         BtnWidth->SetContent(OutButton);
         if (UHorizontalBoxSlot* BSlot = Row->AddChildToHorizontalBox(BtnWidth))
         {
@@ -676,26 +785,28 @@ void UOVTitleScreenWidget::BuildSettingsModal(UOverlay* RootOverlay)
     };
 
     UButton* WindowModeBtn = nullptr;
-    AddCycleRow(TEXT("화면 모드"), SettingsWindowModeValueText, WindowModeBtn);
+    AddCycleRow(DisplaySec, TEXT("화면 모드"), SettingsWindowModeValueText, WindowModeBtn);
     WindowModeBtn->OnClicked.AddDynamic(this, &UOVTitleScreenWidget::HandleCycleWindowMode);
 
     UButton* ResolutionBtn = nullptr;
-    AddCycleRow(TEXT("해상도"), SettingsResolutionValueText, ResolutionBtn);
+    AddCycleRow(DisplaySec, TEXT("해상도"), SettingsResolutionValueText, ResolutionBtn);
     ResolutionBtn->OnClicked.AddDynamic(this, &UOVTitleScreenWidget::HandleCycleResolution);
 
     UButton* QualityBtn = nullptr;
-    AddCycleRow(TEXT("그래픽 품질 프리셋"), SettingsQualityValueText, QualityBtn);
+    AddCycleRow(DisplaySec, TEXT("그래픽 품질 프리셋"), SettingsQualityValueText, QualityBtn);
     QualityBtn->OnClicked.AddDynamic(this, &UOVTitleScreenWidget::HandleCycleGraphicsQuality);
 
-    auto AddSliderRow = [&](const FString& RowLabel, float MinVal, float MaxVal, float Step,
+    UVerticalBox* AudioUISec = MakeSection(TEXT("오디오 · 인터페이스"));
+
+    auto AddSliderRow = [&](UVerticalBox* Target, const FString& RowLabel, float MinVal, float MaxVal, float Step,
         TObjectPtr<USlider>& OutSlider, TObjectPtr<UTextBlock>& OutValText)
     {
         UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
-        SettingsBox->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.f, 5.f));
+        Target->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.f, 4.5f));
 
         USizeBox* LabelBox = WidgetTree->ConstructWidget<USizeBox>();
-        LabelBox->SetWidthOverride(170.f);
-        UTextBlock* Label = OVStyle::MakeLabel(WidgetTree, RowLabel, 13, OVStyle::TextSlate, true);
+        LabelBox->SetWidthOverride(176.f);
+        UTextBlock* Label = OVStyle::MakeLabel(WidgetTree, RowLabel, 13, OVStyle::TextWhite, false);
         Label->SetAutoWrapText(false);
         LabelBox->SetContent(Label);
         Row->AddChildToHorizontalBox(LabelBox)->SetVerticalAlignment(VAlign_Center);
@@ -715,64 +826,92 @@ void UOVTitleScreenWidget::BuildSettingsModal(UOverlay* RootOverlay)
 
         USizeBox* ValBox = WidgetTree->ConstructWidget<USizeBox>();
         ValBox->SetWidthOverride(64.f);
-        OutValText = OVStyle::MakeLabel(WidgetTree, TEXT("100%"), 13, OVStyle::TextWhite, false, EOVTextRole::Numeric);
+        OutValText = OVStyle::MakeLabel(WidgetTree, TEXT("100%"), 13, OVStyle::CyanAccent, false, EOVTextRole::Numeric);
         OutValText->SetJustification(ETextJustify::Right);
         OutValText->SetAutoWrapText(false);
         ValBox->SetContent(OutValText);
         Row->AddChildToHorizontalBox(ValBox)->SetVerticalAlignment(VAlign_Center);
     };
 
-    AddSliderRow(TEXT("마스터 볼륨"), 0.0f, 1.0f, 0.05f, MasterVolumeSlider, SettingsMasterVolText);
+    AddSliderRow(AudioUISec, TEXT("마스터 볼륨"), 0.0f, 1.0f, 0.05f, MasterVolumeSlider, SettingsMasterVolText);
     MasterVolumeSlider->OnValueChanged.AddDynamic(this, &UOVTitleScreenWidget::HandleMasterVolumeChanged);
 
-    AddSliderRow(TEXT("BGM 볼륨"), 0.0f, 1.0f, 0.05f, BGMVolumeSlider, SettingsBGMVolText);
+    AddSliderRow(AudioUISec, TEXT("BGM 볼륨"), 0.0f, 1.0f, 0.05f, BGMVolumeSlider, SettingsBGMVolText);
     BGMVolumeSlider->OnValueChanged.AddDynamic(this, &UOVTitleScreenWidget::HandleBGMVolumeChanged);
 
-    AddSliderRow(TEXT("효과음 (SFX) 볼륨"), 0.0f, 1.0f, 0.05f, SFXVolumeSlider, SettingsSFXVolText);
+    AddSliderRow(AudioUISec, TEXT("효과음 (SFX) 볼륨"), 0.0f, 1.0f, 0.05f, SFXVolumeSlider, SettingsSFXVolText);
     SFXVolumeSlider->OnValueChanged.AddDynamic(this, &UOVTitleScreenWidget::HandleSFXVolumeChanged);
 
-    AddSliderRow(TEXT("UI 배율 (80~150%)"), 0.80f, 1.50f, 0.05f, UIScaleSlider, SettingsUIScaleText);
+    AddSliderRow(AudioUISec, TEXT("UI 배율 (80~150%)"), 0.80f, 1.50f, 0.05f, UIScaleSlider, SettingsUIScaleText);
     UIScaleSlider->OnValueChanged.AddDynamic(this, &UOVTitleScreenWidget::HandleUIScaleChanged);
 
-    SettingsBackdropModeText = OVStyle::MakeLabel(WidgetTree, TEXT(""), 12, OVStyle::TextDim, false);
-    SettingsBox->AddChildToVerticalBox(SettingsBackdropModeText)->SetPadding(FMargin(0.f, 10.f, 0.f, 6.f));
+    SettingsBackdropModeText = OVStyle::MakeLabel(WidgetTree, TEXT(""), 11, OVStyle::TextSlate, false);
+    AudioUISec->AddChildToVerticalBox(SettingsBackdropModeText)->SetPadding(FMargin(0.f, 8.f, 0.f, 4.f));
 
     UButton* ToggleBackdropBtn = OVStyle::MakeMenuButton(
-        WidgetTree, SettingsBox, TEXT("타이틀 배경 방식 전환 (방식 A 실시간 3D ↔ 방식 B 사전 렌더)"), TEXT("전환"), false);
+        WidgetTree, AudioUISec, TEXT("타이틀 배경 방식 전환 (실시간 3D ↔ 사전 렌더)"), TEXT("전환"), false);
     ToggleBackdropBtn->OnClicked.AddDynamic(this, &UOVTitleScreenWidget::HandleToggleBackdropMode);
 
-    SettingsFeedbackText = OVStyle::MakeLabel(WidgetTree, TEXT("변경 후 [적용 및 저장]을 누르면 로컬 설정에 기록됩니다."), 11, OVStyle::TextDim, false);
-    SettingsBox->AddChildToVerticalBox(SettingsFeedbackText)->SetPadding(FMargin(0.f, 6.f, 0.f, 8.f));
+    SettingsFeedbackText = OVStyle::MakeLabel(WidgetTree, TEXT("변경 후 [설정 적용 및 저장]을 누르면 로컬 설정에 기록됩니다."), 11, OVStyle::TextSlate, false);
+    SettingsBox->AddChildToVerticalBox(SettingsFeedbackText)->SetPadding(FMargin(2.f, 2.f, 2.f, 10.f));
 
-    UButton* ApplyBtn = OVStyle::MakeMenuButton(
-        WidgetTree, SettingsBox, TEXT("설정 적용 및 저장"), TEXT("Save"), true);
-    ApplyBtn->OnClicked.AddDynamic(this, &UOVTitleScreenWidget::HandleApplyAndSaveSettings);
+    UHorizontalBox* FooterRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+    SettingsBox->AddChildToVerticalBox(FooterRow);
 
-    UButton* BackBtn = OVStyle::MakeMenuButton(
-        WidgetTree, SettingsBox, TEXT("← 타이틀로 돌아가기"), TEXT(""), false);
+    UButton* BackBtn = WidgetTree->ConstructWidget<UButton>();
+    BackBtn->SetStyle(OVStyle::MakeSecondaryButtonStyle(false));
+    UTextBlock* BackLbl = OVStyle::MakeLabel(WidgetTree, TEXT("← 타이틀로 돌아가기"), 13, OVStyle::TextWhite, true);
+    BackLbl->SetAutoWrapText(false);
+    if (UButtonSlot* S = Cast<UButtonSlot>(BackBtn->AddChild(BackLbl))) S->SetPadding(FMargin(18.f, 9.f));
     BackBtn->OnClicked.AddDynamic(this, &UOVTitleScreenWidget::HandleBackToTitle);
+    FooterRow->AddChildToHorizontalBox(BackBtn)->SetVerticalAlignment(VAlign_Center);
+
+    FooterRow->AddChildToHorizontalBox(WidgetTree->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+
+    UButton* ApplyBtn = WidgetTree->ConstructWidget<UButton>();
+    ApplyBtn->SetStyle(OVStyle::MakePrimaryButtonStyle());
+    UTextBlock* ApplyLbl = OVStyle::MakeLabel(WidgetTree, TEXT("설정 적용 및 저장"), 14, OVStyle::DarkText, true);
+    ApplyLbl->SetAutoWrapText(false);
+    if (UButtonSlot* S = Cast<UButtonSlot>(ApplyBtn->AddChild(ApplyLbl))) S->SetPadding(FMargin(24.f, 9.f));
+    ApplyBtn->OnClicked.AddDynamic(this, &UOVTitleScreenWidget::HandleApplyAndSaveSettings);
+    FooterRow->AddChildToHorizontalBox(ApplyBtn)->SetVerticalAlignment(VAlign_Center);
 }
 
 void UOVTitleScreenWidget::BuildTutorialModal(UOverlay* RootOverlay)
 {
     TutorialPanelContainer = WidgetTree->ConstructWidget<UBorder>();
     TutorialPanelContainer->SetBrush(OVStyle::MakeRoundedBoxBrush(
-        FLinearColor(0.020f, 0.045f, 0.082f, 0.96f), OVStyle::CyanBorder, 8.0f, 1.2f));
-    TutorialPanelContainer->SetPadding(FMargin(28.f, 22.f));
+        FLinearColor(0.002f, 0.005f, 0.012f, 0.74f), FLinearColor::Transparent, 0.0f, 0.0f));
+    TutorialPanelContainer->SetPadding(FMargin(24.f));
+    TutorialPanelContainer->SetHorizontalAlignment(HAlign_Center);
+    TutorialPanelContainer->SetVerticalAlignment(VAlign_Center);
     TutorialPanelContainer->SetVisibility(ESlateVisibility::Collapsed);
 
     if (UOverlaySlot* TutSlot = RootOverlay->AddChildToOverlay(TutorialPanelContainer))
     {
-        TutSlot->SetHorizontalAlignment(HAlign_Center);
-        TutSlot->SetVerticalAlignment(VAlign_Center);
+        TutSlot->SetHorizontalAlignment(HAlign_Fill);
+        TutSlot->SetVerticalAlignment(VAlign_Fill);
     }
 
+    UScaleBox* TutFit = WidgetTree->ConstructWidget<UScaleBox>();
+    TutFit->SetStretch(EStretch::ScaleToFit);
+    TutFit->SetStretchDirection(EStretchDirection::DownOnly);
+    TutorialPanelContainer->SetContent(TutFit);
+
+    UBorder* TutCard = WidgetTree->ConstructWidget<UBorder>();
+    TutCard->SetBrush(OVStyle::MakeRoundedBoxBrush(OVStyle::PanelBg, OVStyle::CyanBorder, 8.0f, 1.2f));
+    TutCard->SetPadding(FMargin(28.f, 20.f, 28.f, 22.f));
+    TutFit->SetContent(TutCard);
+
     USizeBox* TutSize = WidgetTree->ConstructWidget<USizeBox>();
-    TutSize->SetWidthOverride(860.f);
-    TutorialPanelContainer->SetContent(TutSize);
+    TutSize->SetWidthOverride(880.f);
+    TutCard->SetContent(TutSize);
 
     UVerticalBox* TutBox = WidgetTree->ConstructWidget<UVerticalBox>();
     TutSize->SetContent(TutBox);
+
+    TutBox->AddChildToVerticalBox(OVStyle::MakeAccentBar(WidgetTree, OVStyle::CyanAccent, 2.0f))
+        ->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
 
     TutBox->AddChildToVerticalBox(OVStyle::MakeLabel(
         WidgetTree, TEXT("오비탈 뱅가드 · 초보자 핵심 가이드 (5단계)"), 21, OVStyle::TextWhite, true));
@@ -803,9 +942,9 @@ void UOVTitleScreenWidget::BuildTutorialModal(UOverlay* RootOverlay)
     {
         UBorder* StepCard = WidgetTree->ConstructWidget<UBorder>();
         StepCard->SetBrush(OVStyle::MakeRoundedBoxBrush(
-            FLinearColor(0.012f, 0.026f, 0.048f, 0.94f), OVStyle::SlateBorder, 6.0f, 1.0f));
+            OVStyle::InsetBg, OVStyle::SlateBorder, 5.0f, 1.0f));
         StepCard->SetPadding(FMargin(14.f, 10.f));
-        TutBox->AddChildToVerticalBox(StepCard)->SetPadding(FMargin(0.f, 4.f));
+        TutBox->AddChildToVerticalBox(StepCard)->SetPadding(FMargin(0.f, 3.5f));
 
         UVerticalBox* CardVBox = WidgetTree->ConstructWidget<UVerticalBox>();
         StepCard->SetContent(CardVBox);
@@ -813,21 +952,31 @@ void UOVTitleScreenWidget::BuildTutorialModal(UOverlay* RootOverlay)
         UHorizontalBox* TitleRow = WidgetTree->ConstructWidget<UHorizontalBox>();
         CardVBox->AddChildToVerticalBox(TitleRow);
 
-        UTextBlock* Badge = OVStyle::MakeLabel(WidgetTree, Step.Badge, 11, OVStyle::CyanAccent, true);
+        UBorder* BadgePill = WidgetTree->ConstructWidget<UBorder>();
+        BadgePill->SetBrush(OVStyle::MakeRoundedBoxBrush(FLinearColor(0.014f, 0.068f, 0.115f, 1.0f), OVStyle::CyanBorder, 3.0f, 1.0f));
+        BadgePill->SetPadding(FMargin(7.f, 2.f));
+        UTextBlock* Badge = OVStyle::MakeLabel(WidgetTree, Step.Badge, 10, OVStyle::CyanAccent, true);
         Badge->SetAutoWrapText(false);
-        TitleRow->AddChildToHorizontalBox(Badge)->SetPadding(FMargin(0.f, 1.f, 10.f, 0.f));
+        BadgePill->SetContent(Badge);
+        TitleRow->AddChildToHorizontalBox(BadgePill)->SetPadding(FMargin(0.f, 0.f, 10.f, 0.f));
 
-        TitleRow->AddChildToHorizontalBox(OVStyle::MakeLabel(WidgetTree, Step.Title, 13, OVStyle::TextWhite, true));
+        UTextBlock* StepTitleLabel = OVStyle::MakeLabel(WidgetTree, Step.Title, 13, OVStyle::TextWhite, true);
+        StepTitleLabel->SetAutoWrapText(false);
+        if (UHorizontalBoxSlot* TitleSlot = TitleRow->AddChildToHorizontalBox(StepTitleLabel))
+        {
+            TitleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+            TitleSlot->SetVerticalAlignment(VAlign_Center);
+        }
 
         CardVBox->AddChildToVerticalBox(OVStyle::MakeLabel(WidgetTree, Step.Body, 12, OVStyle::TextSlate, false))
-            ->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
+            ->SetPadding(FMargin(0.f, 5.f, 0.f, 0.f));
     }
 
     UButton* CloseBtn = WidgetTree->ConstructWidget<UButton>();
     CloseBtn->SetStyle(OVStyle::MakePrimaryButtonStyle());
     TutorialCloseButtonText = OVStyle::MakeLabel(WidgetTree, TEXT("← 타이틀로 돌아가기"), 14, OVStyle::DarkText, true);
     TutorialCloseButtonText->SetAutoWrapText(false);
-    CloseBtn->AddChild(TutorialCloseButtonText);
+    if (UButtonSlot* S = Cast<UButtonSlot>(CloseBtn->AddChild(TutorialCloseButtonText))) S->SetPadding(FMargin(22.f, 9.f));
     CloseBtn->OnClicked.AddDynamic(this, &UOVTitleScreenWidget::HandleCloseTutorial);
     if (UVerticalBoxSlot* CloseSlot = TutBox->AddChildToVerticalBox(CloseBtn))
     {
@@ -1148,10 +1297,10 @@ void UOVTitleScreenWidget::RefreshScenarioBriefing()
 
         auto AddRosterRow = [this](UVerticalBox* Col, const FString& HullName, int32 Count)
         {
-            auto* Row = OVStyle::MakeLabel(WidgetTree, FString::Printf(TEXT("%s   × %d"), *HullName, Count),
-                                           15, OVStyle::TextWhite, false);
+            auto* Row = OVStyle::MakeLabel(WidgetTree, FString::Printf(TEXT("·  %s   × %d"), *HullName, Count),
+                                           14, OVStyle::TextWhite, false);
             Row->SetAutoWrapText(false);
-            Col->AddChildToVerticalBox(Row)->SetPadding(FMargin(0,2));
+            Col->AddChildToVerticalBox(Row)->SetPadding(FMargin(0, 3));
         };
         for (int32 Index = 0; Index < TargetDef->Fleet.Num(); ++Index)
         {
@@ -1178,6 +1327,12 @@ void UOVTitleScreenWidget::RefreshModeLabel()
     {
         SettingsBackdropModeText->SetText(FText::FromString(FString::Printf(TEXT("현재 활성 배경 파이프라인: %s"), *ModeStr)));
     }
+}
+
+void UOVTitleScreenWidget::HandleCampaign()
+{
+    PlayClickAudio();
+    if (auto* PC = Cast<AOVController>(GetOwningPlayer())) PC->ShowCampaignMenu();
 }
 
 void UOVTitleScreenWidget::HandleOpenScenarios()
@@ -1412,30 +1567,51 @@ void UOVTitleScreenWidget::HandleQuitGame()
 void UOVTitleScreenWidget::BuildPractice(UOverlay* Root)
 {
     PracticePanel=WidgetTree->ConstructWidget<UBorder>();
-    PracticePanel->SetBrush(OVStyle::MakeRoundedBoxBrush(FLinearColor(.012,.027,.05,.98),OVStyle::CyanBorder,8,1));
+    PracticePanel->SetBrush(OVStyle::MakeRoundedBoxBrush(OVStyle::PanelBg,OVStyle::CyanBorder,8,1.2f));
     auto* frame=Root->AddChildToOverlay(PracticePanel);
     frame->SetPadding(FMargin(32,24)); frame->SetHorizontalAlignment(HAlign_Fill); frame->SetVerticalAlignment(VAlign_Fill);
-    PracticePanel->SetPadding(FMargin(22));
+    PracticePanel->SetPadding(FMargin(24,20,24,22));
     auto* column=WidgetTree->ConstructWidget<UVerticalBox>(); PracticePanel->SetContent(column);
-    column->AddChildToVerticalBox(OVStyle::MakeLabel(WidgetTree,TEXT("시스템 실습"),24,OVStyle::TextWhite,true));
+    column->AddChildToVerticalBox(OVStyle::MakeAccentBar(WidgetTree,OVStyle::CyanAccent,2.0f))->SetPadding(FMargin(0,0,0,12));
+    column->AddChildToVerticalBox(OVStyle::MakeLabel(WidgetTree,TEXT("시스템 실습  ·  9개 전술 과정"),22,OVStyle::TextWhite,true));
+    column->AddChildToVerticalBox(OVStyle::MakeLabel(WidgetTree,TEXT("원하는 장을 선택해 함대 조종, 무장 사각, 선내 보딩, 기지 운영을 직접 실습할 수 있습니다."),12,OVStyle::TextSlate,false))->SetPadding(FMargin(0,3,0,14));
     auto* row=WidgetTree->ConstructWidget<UHorizontalBox>();
     column->AddChildToVerticalBox(row)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-    auto* scroll=WidgetTree->ConstructWidget<UScrollBox>(); row->AddChildToHorizontalBox(scroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+    UBorder* listBox=WidgetTree->ConstructWidget<UBorder>();
+    listBox->SetBrush(OVStyle::MakeRoundedBoxBrush(OVStyle::InsetBg,OVStyle::SubtleBorder,6,1));
+    listBox->SetPadding(FMargin(8));
+    row->AddChildToHorizontalBox(listBox)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+    auto* scroll=WidgetTree->ConstructWidget<UScrollBox>(); listBox->SetContent(scroll);
+    auto* listVBox=WidgetTree->ConstructWidget<UVerticalBox>(); scroll->AddChild(listVBox);
     for(int32 i=0;i<9;++i){
         auto* button=WidgetTree->ConstructWidget<UOVScenarioPickButton>();
         button->OwnerWidget=this; button->ScenarioId=FName(TEXT("Lesson"),i+1);
-        button->TitleText=OVStyle::MakeLabel(WidgetTree,TEXT(""),16,OVStyle::TextWhite,true);
-        button->AddChild(button->TitleText); button->SetStyle(OVStyle::MakeSecondaryButtonStyle());
-        button->TitleText->SetAutoWrapText(false);button->TitleText->SetMargin(FMargin(10)); button->OnClicked.AddDynamic(button,&UOVScenarioPickButton::HandleClicked);
-        scroll->AddChild(button); PracticeRows.Add(button);
+        button->TitleText=OVStyle::MakeLabel(WidgetTree,TEXT(""),15,OVStyle::TextWhite,true);
+        if(UButtonSlot* S=Cast<UButtonSlot>(button->AddChild(button->TitleText))){S->SetHorizontalAlignment(HAlign_Left);S->SetPadding(FMargin(12,9));}
+        button->SetStyle(OVStyle::MakeSecondaryButtonStyle());
+        button->TitleText->SetAutoWrapText(false); button->OnClicked.AddDynamic(button,&UOVScenarioPickButton::HandleClicked);
+        listVBox->AddChildToVerticalBox(button)->SetPadding(FMargin(0,3)); PracticeRows.Add(button);
     }
-    PracticeBrief=OVStyle::MakeLabel(WidgetTree,TEXT(""),18,OVStyle::TextWhite,false);
+    UBorder* briefCard=WidgetTree->ConstructWidget<UBorder>();
+    briefCard->SetBrush(OVStyle::MakeRoundedBoxBrush(OVStyle::InsetBg,OVStyle::SlateBorder,6,1));
+    briefCard->SetPadding(FMargin(22,18));
+    auto* briefSlot=row->AddChildToHorizontalBox(briefCard); briefSlot->SetPadding(FMargin(16,0,0,0)); briefSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+    auto* briefVBox=WidgetTree->ConstructWidget<UVerticalBox>(); briefCard->SetContent(briefVBox);
+    briefVBox->AddChildToVerticalBox(OVStyle::MakeLabel(WidgetTree,TEXT("실습 목표 브리핑"),12,OVStyle::CyanAccent,true))->SetPadding(FMargin(0,0,0,10));
+    PracticeBrief=OVStyle::MakeLabel(WidgetTree,TEXT(""),16,OVStyle::TextWhite,false);
     PracticeBrief->SetAutoWrapText(true);
-    auto* brief=row->AddChildToHorizontalBox(PracticeBrief);brief->SetPadding(FMargin(22,14));brief->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-    auto* controls=WidgetTree->ConstructWidget<UHorizontalBox>();column->AddChildToVerticalBox(controls)->SetHorizontalAlignment(HAlign_Right);
-    auto* back=WidgetTree->ConstructWidget<UButton>();back->SetStyle(OVStyle::MakeSecondaryButtonStyle());back->AddChild(OVStyle::MakeLabel(WidgetTree,TEXT("타이틀로"),14,OVStyle::TextWhite,true));controls->AddChildToHorizontalBox(back);
+    briefVBox->AddChildToVerticalBox(PracticeBrief);
+    auto* controls=WidgetTree->ConstructWidget<UHorizontalBox>();
+    if(UVerticalBoxSlot* ctrlSlot=column->AddChildToVerticalBox(controls)){ctrlSlot->SetHorizontalAlignment(HAlign_Right);ctrlSlot->SetPadding(FMargin(0,14,0,0));}
+    auto* back=WidgetTree->ConstructWidget<UButton>();back->SetStyle(OVStyle::MakeSecondaryButtonStyle());
+    auto* backLbl=OVStyle::MakeLabel(WidgetTree,TEXT("타이틀로"),14,OVStyle::TextWhite,true); backLbl->SetAutoWrapText(false);
+    if(UButtonSlot* S=Cast<UButtonSlot>(back->AddChild(backLbl)))S->SetPadding(FMargin(18,9));
+    controls->AddChildToHorizontalBox(back)->SetPadding(FMargin(0,0,10,0));
     back->OnClicked.AddDynamic(this,&UOVTitleScreenWidget::HandleBackToTitle);
-    auto* go=WidgetTree->ConstructWidget<UButton>();go->SetStyle(OVStyle::MakePrimaryButtonStyle());go->AddChild(OVStyle::MakeLabel(WidgetTree,TEXT("실습 시작"),16,OVStyle::DarkText,true));controls->AddChildToHorizontalBox(go);
+    auto* go=WidgetTree->ConstructWidget<UButton>();go->SetStyle(OVStyle::MakePrimaryButtonStyle());
+    auto* goLbl=OVStyle::MakeLabel(WidgetTree,TEXT("실습 시작  ▷"),15,OVStyle::DarkText,true); goLbl->SetAutoWrapText(false);
+    if(UButtonSlot* S=Cast<UButtonSlot>(go->AddChild(goLbl)))S->SetPadding(FMargin(24,9));
+    controls->AddChildToHorizontalBox(go);
     go->OnClicked.AddDynamic(this,&UOVTitleScreenWidget::LaunchPractice);
     PracticePanel->SetVisibility(ESlateVisibility::Collapsed);
 }

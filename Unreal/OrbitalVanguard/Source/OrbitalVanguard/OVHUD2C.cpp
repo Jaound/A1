@@ -140,7 +140,7 @@ void AOVHUD::DrawPhase2C()
  }
  if(PC->bDeveloperMode||bSceneMenuOpen||PC->Phase2CScenario<0||!PC->Selected||!PC->Selected->Systems||PC->Selected->Systems->FactionId!=0)return;
  const float X=212,Y=76;
- DrawRect(FLinearColor(.008f,.02f,.04f,.94f),X,Y,272,148);
+ DrawPanelFrame(X,Y,272,148,FLinearColor(.008f,.020f,.038f,.98f),Cyan,true,true,true);
  AddHitBox(FVector2D(X,Y)*UIScale,FVector2D(272,148)*UIScale,TEXT("MissionBackground"),true,9);
  const auto Defense=PD->GetShipState(PC->Selected);
  FString Priority;for(const auto Kind:Defense.Priority) {if(!Priority.IsEmpty())Priority+=TEXT(" > ");Priority+=Kind==EOVPDTargetKind::Missile?TEXT("미사일"):Kind==EOVPDTargetKind::Aircraft?TEXT("함재기"):TEXT("포드");}

@@ -11,6 +11,7 @@
 #include "OVInteriorSubsystem.h"
 #include "OVMissionSubsystem.h"
 #include "OVPlayScenarioSubsystem.h"
+#include "OVCampaign.h"
 #include "OVBlackHoleHazardActor.h"
 #include "OVSpaceEnvironmentTypes.h"
 #include "OVDevelopmentSubsystem.h"
@@ -198,7 +199,9 @@ void AOVController::BeginPlay()
  RangeCamera->GetCameraComponent()->PostProcessSettings.AutoExposureMethod=EAutoExposureMethod::AEM_Manual;
  RangeCamera->GetCameraComponent()->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure=true;
  RangeCamera->GetCameraComponent()->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure=false;
- SetViewTarget(RangeCamera);
+ // Preserve TitleCameraActor if AOVHUD::BeginPlay already opened the title screen before AOVController::BeginPlay.
+ if(const auto* OVHUD=Cast<AOVHUD>(GetHUD()); !OVHUD || !OVHUD->IsTitleScreenOpen())
+  SetViewTarget(RangeCamera);
  auto Spawn=[this](const FString& Name,FVector Pos,bool Friendly,float Speed,float Turn,FVector Scale,FLinearColor Color) {
   AOVShip* Ship=GetWorld()->SpawnActor<AOVShip>(Pos,FRotator::ZeroRotator);
   Ship->Configure(Name,Friendly,Speed,Turn,Scale,Color); Ships.Add(Ship); return Ship;
@@ -233,6 +236,7 @@ void AOVController::BeginPlay()
 }
 void AOVController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+ HideCampaignOverlay();
  ShieldBubbleMeshes.Reset();
  DeathThroes.Reset();
  if(IsValid(AircraftPresentationActor))AircraftPresentationActor->Destroy();
@@ -530,8 +534,8 @@ void AOVController::UpdateCombatPresentation()
       }
      }
     }
-    Dyn->SetVectorParameterValue(TEXT("ShieldColor"),Ship->bFriendly?FLinearColor(0.22f,0.72f,1.0f,1.f):FLinearColor(1.0f,0.35f,0.22f,1.f));
-    Dyn->SetScalarParameterValue(TEXT("ShieldAlpha"),FMath::Clamp(0.18f+Ratio*0.28f+HitBoost,0.12f,0.85f));
+    Dyn->SetVectorParameterValue(TEXT("ShieldColor"),Ship->bFriendly?FLinearColor(0.20f,0.74f,1.0f,1.f):FLinearColor(1.0f,0.32f,0.20f,1.f));
+    Dyn->SetScalarParameterValue(TEXT("ShieldAlpha"),FMath::Clamp(0.08f+Ratio*0.14f+HitBoost*1.45f,0.07f,0.85f));
    }
   }
  }
@@ -711,12 +715,30 @@ void AOVController::UpdateCombatPresentation()
   SpaceSkyboxMesh->SetWorldLocation(SkyCenter);
  }
  if(IsValid(DistantPlanetMesh)) {
+  const int32 Palette=Campaign ? FOVCampaignMap::Locations[Campaign->Map.FleetSector].System : INDEX_NONE;
+  if(ActivePlanetPalette!=Palette) {
+   if(Palette==INDEX_NONE) {
+    if(OriginalPlanetMaterial) DistantPlanetMesh->SetMaterial(0,OriginalPlanetMaterial);
+    OriginalPlanetMaterial=nullptr;
+   } else {
+    if(ActivePlanetPalette==INDEX_NONE) OriginalPlanetMaterial=DistantPlanetMesh->GetMaterial(0);
+    if(!CampaignPlanetMaterial) {
+     if(auto* PlanetAsset=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/UI/Title/Solaris/M_CampaignWorld.M_CampaignWorld")))
+      CampaignPlanetMaterial=UMaterialInstanceDynamic::Create(PlanetAsset,DistantPlanetMesh);
+    }
+    if(CampaignPlanetMaterial) {
+     CampaignPlanetMaterial->SetScalarParameterValue(TEXT("AtlasIndex"),float(Palette));
+     DistantPlanetMesh->SetMaterial(0,CampaignPlanetMaterial);
+    }
+   }
+   ActivePlanetPalette=Palette;
+  }
   const uint32 SysHash=GetTypeHash(CurrentStarSystemId);
   const float AngleDeg=float(SysHash%360);
-  const FVector PlanetDir=FRotator(-14.f,AngleDeg,0.f).Vector();
+  const FVector PlanetDir=Campaign ? FRotator(-20.f,-39.f,0.f).Vector() : FRotator(-14.f,AngleDeg,0.f).Vector();
   const FVector PlanetAnchor=FMath::Lerp(CameraFocus,SkyCenter,0.82f);
   const FVector Sightline = PlanetAnchor + PlanetDir*(27500.f*StarDistScale) - SkyCenter;
-  const double PlanetScale = (72.f + float(SysHash%35)) * StarDistScale;
+  const double PlanetScale = (72.f + float(SysHash%35)) * StarDistScale * (Campaign ? 1.45f : 1.f);
   double DepthFactor = 1.0;
   if (ActiveEnvironment == EOVSpaceEnvironmentType::BlackHole && BlackHoleMeshes && BlackHoleMeshes->GetStaticMesh())
   {
@@ -865,10 +887,10 @@ bool AOVController::StartCalibrationRange(int32 Scenario)
  return true;
 }
 
-double AOVController::CommandXY() const { return CalibrationScenario>=0 ? OVCalibration::XYLimit : 6000; }
+double AOVController::CommandXY() const { return Campaign ? 600000. : CalibrationScenario>=0 ? OVCalibration::XYLimit : 6000; }
 double AOVController::CommandMinZ() const { return CalibrationScenario>=0 ? OVCalibration::MinZ : -1500; }
 double AOVController::CommandMaxZ() const { return CalibrationScenario>=0 ? OVCalibration::MaxZ : 4000; }
-double AOVController::CommandRayLength() const { return CalibrationScenario>=0 ? OVCalibration::RayLength : 100000; }
+double AOVController::CommandRayLength() const { return Campaign ? 2200000. : CalibrationScenario>=0 ? OVCalibration::RayLength : 100000; }
 double AOVController::AltitudeScale() const { return CalibrationScenario>=0 ? OVCalibration::AltitudeScale : 1; }
 
 void AOVController::SelectShip(AOVShip* Ship)
@@ -1225,7 +1247,7 @@ void AOVController::ApplyCameraInput(FVector2D OrbitDelta, FVector LocalPan, flo
   }
   if (CalibrationScenario>=0)
   {
-   MaxDistance=OVCalibration::MaxZoom;
+   MaxDistance=Campaign ? 820000.f : OVCalibration::MaxZoom;
    MinDistance=3000;
    if (Selected && Selected->Systems->Layout)
     MinDistance=FMath::Max(MinDistance, float(1.45*(Selected->Systems->Layout->LocalHalfExtent*Selected->GetActorScale3D()).Size()));
@@ -1364,12 +1386,33 @@ void AOVController::HandleRightMove(bool Pressed, FVector2D Cursor, bool InWorld
 
 bool AOVController::InputKey(const FInputKeyEventArgs& Params)
 {
+ if(CampaignOverlay)
+ {
+  if(Params.Event==IE_Pressed)
+  {
+   if(Params.Key==EKeys::Escape || (Campaign && (Params.Key==EKeys::M || Params.Key==EKeys::Tab))) return CampaignAction(Campaign?TEXT("MapClose"):TEXT("Back"));
+   if(Campaign)
+   {
+    if(Params.Key==EKeys::SpaceBar) return CampaignAction(TEXT("MapPause"));
+    if(Params.Key==EKeys::One) return CampaignAction(TEXT("Map1"));
+    if(Params.Key==EKeys::Two) return CampaignAction(TEXT("Map2"));
+    if(Params.Key==EKeys::Three) return CampaignAction(TEXT("Map3"));
+   }
+  }
+  return true;
+ }
  auto* baseHUD=Cast<AOVHUD>(GetHUD());
  if (baseHUD && baseHUD->HasDockPrompt())
  {
   if (Params.Key==EKeys::Escape && Params.Event==IE_Pressed) baseHUD->CloseDockPrompt();
   if (Params.Key==EKeys::LeftMouseButton) return Super::InputKey(Params);
   return true;
+ }
+ if(Campaign && Params.Event==IE_Pressed && (Params.Key==EKeys::M || Params.Key==EKeys::Tab) && baseHUD &&
+    !baseHUD->bPauseMenu && !baseHUD->IsTitleScreenOpen() && !baseHUD->IsAddedUIEditing() && !baseHUD->PickingShip())
+ {
+   CampaignAction(TEXT("Atlas"));
+   return true;
  }
  if (baseHUD && baseHUD->IsBaseViewOpen() && Params.Viewport)
  {
@@ -1497,7 +1540,14 @@ bool AOVController::InputKey(const FInputKeyEventArgs& Params)
 
 void AOVController::StepSimulation(float DeltaTime)
 {
- if(bSimulationPaused || DeltaTime<=0 || !FMath::IsFinite(DeltaTime)) return;
+ if (!FMath::IsFinite(DeltaTime) || DeltaTime<=0) return;
+ if (Campaign)
+ {
+  const bool Frozen = bSimulationPaused;
+  Campaign->Tick(*this,Frozen ? 0.f : DeltaTime*SimulationSpeed);
+  if (Frozen) return;
+ }
+ if(bSimulationPaused) return;
  float Remaining=DeltaTime*SimulationSpeed; SimulationSeconds+=Remaining;
  if (auto* HUD=Cast<AOVHUD>(GetHUD())) HUD->AdvanceBaseConstruction(Remaining);
  if(!bPlayScenarioSession) CampaignMiningAccum+=Remaining;
@@ -1673,6 +1723,19 @@ void AOVController::PlayerTick(float DeltaTime)
  const float MX=Cursor.X,MY=Cursor.Y;
  const bool Inside=Focused&&Pixel.X>=0&&Pixel.Y>=0&&Pixel.X<Size.X&&Pixel.Y<Size.Y;
  AOVHUD* HUD=Cast<AOVHUD>(GetHUD());
+ if(CampaignOverlay)
+ {
+  OrbitGesture={};
+  CancelRightMove();
+  bFleetDrag=false;
+  if(Campaign)
+  {
+   if(WasInputKeyJustPressed(EKeys::Escape)) CampaignAction(TEXT("MapClose"));
+   StepSimulation(DeltaTime);
+   UpdateCombatPresentation();
+  }
+  return;
+ }
  if(HUD && HUD->IsBaseViewOpen())
  {
   if (!Focused || HUD->HasDockPrompt()) { CancelRightMove(); bFleetDrag=false; OrbitGesture={}; HUD->CancelBaseWindowDrag(); }
@@ -1782,6 +1845,7 @@ void AOVController::PlayerTick(float DeltaTime)
  if(Focused && ActionPressed(TEXT("OVCalibrationRange"))) Action(bDeveloperMode?TEXT("CalibrationRange"):TEXT("Fleet200"));
  if(Focused && ActionPressed(TEXT("OVCombatRange"))) Action(bDeveloperMode?TEXT("CombatRange"):TEXT("Fleet100"));
  if(WasInputKeyJustPressed(EKeys::F9)) UE_LOG(LogTemp,Display,TEXT("OV VERIFY: camera=%s yaw=%.1f pitch=%.1f distance=%.1f ship=%s pos=%s manual=%d moving=%d paused=%d speed=%.0f sim=%.3f"),*CameraFocus.ToString(),CameraYaw,CameraPitch,CameraDistance,Selected?*Selected->ShipName:TEXT("none"),Selected?*Selected->GetActorLocation().ToString():TEXT("none"),Selected?Selected->bManual:0,Selected?Selected->bHasDestination:0,bSimulationPaused,SimulationSpeed,SimulationSeconds);
+ if(Campaign && HUD && WasInputKeyJustPressed(EKeys::F1)) { HUD->NotifyHitBoxClick(TEXT("OpenTutorialGuide")); return; }
  if(ActionPressed(TEXT("OVPause"))) Action(TEXT("Pause"));
  const bool Alt=IsInputKeyDown(EKeys::LeftAlt)||IsInputKeyDown(EKeys::RightAlt);
  if(!Ctrl&&!Alt&&!Shift) {

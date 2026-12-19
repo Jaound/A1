@@ -85,6 +85,9 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Systems") int32 FactionId = 0;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Systems") float HullHP = 0;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Systems") float MaxHullHP = 0;
+    // Temporary mission protection against combat damage only. Gravity can still destroy a protected ship.
+    float CaptureHullFloor = 0;
+    bool bSuppressPointDefense = false;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Systems") float Shield = 0;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Systems") float MaxShield = 0;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Systems") float ShieldRegen = 0;

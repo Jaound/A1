@@ -113,6 +113,7 @@ public:
     FOVHeroRecord* FindHero(FGuid Id);
 private:
     friend class UOVPlayScenarioSubsystem;
+    friend struct FOVCampaignCombat;
     friend class FOVHeroSaveMigrationTest;
     bool RestoreRoster(const UOVHeroSaveGame* Save);
     void SetArenaLevel(FGuid Id,int32 Level);

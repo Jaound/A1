@@ -42,6 +42,14 @@ template<class T> void Parts(FArchive& ar,TArray<T>& list)
     if(ar.IsLoading())list.SetNum(count);
     for(auto& part:list)T::StaticStruct()->SerializeItem(ar,&part,nullptr);
 }
+void ArchiveBayOrder(FArchive& ar,FOVBayOrder& o)
+{
+    uint8 phase=uint8(o.Phase);
+    ar<<o.Id<<o.Hull<<o.Mount<<o.Equipment<<o.Facility<<o.Berth<<o.ApproachLeg<<o.RefitYard<<o.LateralCm
+      <<phase<<o.Time<<o.Total<<o.RemovedGear;
+    if(ar.IsLoading())o.Phase=EOVBayPhase(phase);
+}
+
 void Operations(FArchive& raw,TArray<FOVBayOrder>& orders,TArray<FOVResearchOrder>& science,TArray<VesselSnapshot>& vessels)
 {
     FObjectAndNameAsStringProxyArchive ar(raw,false);
@@ -53,9 +61,9 @@ void Operations(FArchive& raw,TArray<FOVBayOrder>& orders,TArray<FOVResearchOrde
     if(count<0||count>512){raw.SetError();return;}
     if(ar.IsLoading()){orders.SetNum(count);vessels.SetNum(count);}
     for(int i=0;i<count;++i){
-        auto& o=orders[i];auto& v=vessels[i];uint8 phase=uint8(o.Phase);
-        ar<<o.Id<<o.Hull<<o.Mount<<o.Equipment<<o.Facility<<o.Berth<<o.ApproachLeg<<o.RefitYard<<o.LateralCm<<phase<<o.Time<<o.Total<<o.RemovedGear<<v.Present;
-        if(ar.IsLoading())o.Phase=EOVBayPhase(phase);
+        auto& v=vessels[i];
+        ArchiveBayOrder(ar,orders[i]);
+        ar<<v.Present;
         if(!v.Present)continue;
         ar<<v.Position<<v.Rotation<<v.Velocity<<v.Destination<<v.Move<<v.Hold<<v.Hull<<v.Shield<<v.ShieldOn<<v.ShieldOff<<v.Cargo<<v.Profiles;
         Parts(ar,v.Design);Parts(ar,v.Rooms);Parts(ar,v.Armor);Parts(ar,v.Weapons);
@@ -91,6 +99,112 @@ FArchive& Record(FArchive& archive,OVBase::Module& module)
     if (archive.IsLoading()) module.Type=static_cast<OVBase::Kind>(type);
     return archive;
 }
+}
+
+void AOVBasePresentation::SerializeCampaign(FArchive& raw,AOVController& controller)
+{
+    // Combat serializes each physical vessel once. Bay orders refer to that
+    // same vessel by ID, including ships still inside a dock or launch lane.
+    if (!bCampaignBase) { raw.SetError(); return; }
+    FObjectAndNameAsStringProxyArchive ar(raw,false);
+    int32 count=ModuleCount(),next=Build.NextModuleId();
+    uint32 research=Build.ResearchMask();
+    auto stock=Build.Available();
+    ar << count << next << research;
+    Stock(ar,stock);
+    if (ar.IsError() || count<1 || count>177 || next>=MAX_int32) { raw.SetError(); return; }
+    auto modules=Build.Modules();
+    if (ar.IsLoading()) modules.resize(count);
+    for (auto& item:modules)
+    {
+        Record(ar,item);
+        ar << item.YardAnchor;
+    }
+    OVBase::BuildState restored;
+    if (ar.IsLoading() && (ar.IsError() || !restored.Restore(std::move(modules),stock,research,true,next)))
+    {
+        raw.SetError();
+        return;
+    }
+    const auto findModule=[&](int32 id) -> const OVBase::Module*
+    {
+        for (const auto& item:restored.Modules()) if (item.Id==id) return &item;
+        return nullptr;
+    };
+
+    auto jobs=Science;
+    count=jobs.Num();
+    ar << count;
+    if (ar.IsError() || count<0 || count>=int32(OVBase::Technology::Count)) { raw.SetError(); return; }
+    if (ar.IsLoading()) jobs.SetNum(count);
+    TSet<int32> knownTech;
+    for (auto& job:jobs)
+    {
+        ar << job.Tech << job.Lab << job.Time;
+        if (!ar.IsLoading()) continue;
+        const auto* lab=findModule(job.Lab);
+        if (!lab || lab->Type!=OVBase::Kind::Research || knownTech.Contains(job.Tech) ||
+            !FMath::IsFinite(job.Time) || job.Time<=0 || job.Time>ResearchSeconds(job.Tech))
+        {
+            raw.SetError();
+            return;
+        }
+        knownTech.Add(job.Tech);
+    }
+    auto orders=Orders;
+    count=orders.Num();
+    ar << count;
+    if (ar.IsError() || count<0 || count>512) { raw.SetError(); return; }
+    if (ar.IsLoading()) orders.SetNum(count);
+    TSet<FGuid> ids;
+    for (auto& order:orders)
+    {
+        ArchiveBayOrder(ar,order);
+        ar << order.BayAlignment;
+        if (!ar.IsLoading()) continue;
+        FOVHullMetadata meta;
+        const auto* facility=findModule(order.Facility);
+        const bool field=order.Phase==EOVBayPhase::Field;
+        const bool pending=order.Phase==EOVBayPhase::Queued || order.Phase==EOVBayPhase::Building;
+        if (ar.IsError() || !order.Id.IsValid() || ids.Contains(order.Id) || !OVCalibration::GetHullMetadata(order.Hull,meta) ||
+            uint8(order.Phase)>uint8(EOVBayPhase::Queued) || !FMath::IsFinite(order.LateralCm) ||
+            order.BayAlignment.ContainsNaN() || order.BayAlignment.X<=0 || order.BayAlignment.X>1 || FMath::Abs(order.BayAlignment.Y)>1600 ||
+            !FMath::IsFinite(order.Time) || order.Time<0 || !FMath::IsFinite(order.Total) || order.Total<0 ||
+            order.ApproachLeg<0 || order.ApproachLeg>2 || (order.RefitYard && !findModule(order.RefitYard)) ||
+            (!field && (!facility || !OVBase::HasBay(facility->Type) || facility->Type==OVBase::Kind::Logistics)) ||
+            (pending && !OVBase::Def(facility->Type).YardBay) ||
+            ((order.Phase==EOVBayPhase::Entering || order.Phase==EOVBayPhase::Departing) && order.Total<=0))
+        {
+            raw.SetError();
+            return;
+        }
+        ids.Add(order.Id);
+        order.Ship.Reset();
+        for (AOVShip* existing:controller.Ships)
+        {
+            if (!IsValid(existing) || existing->BaseVesselId!=order.Id) continue;
+            if (pending || existing->HullDefinitionId!=order.Hull) { raw.SetError(); return; }
+            order.Ship=existing;
+            break;
+        }
+        if (!pending && !field && !order.Ship.IsValid()) { raw.SetError(); return; }
+    }
+    if (ar.IsError()) { raw.SetError(); return; }
+    if (!ar.IsLoading()) return;
+    Build=MoveTemp(restored);
+    Orders=MoveTemp(orders);
+    Science=MoveTemp(jobs);
+    for (const auto& order:Orders)
+    {
+        auto* ship=order.Ship.Get();
+        if (!ship) continue;
+        ship->TrialStation=this;
+        if (order.Phase==EOVBayPhase::Field || order.Phase==EOVBayPhase::Returning) continue;
+        ship->bUnderBaseControl=true;
+        ship->SetActorHiddenInGame(order.Phase!=EOVBayPhase::Departing && order.Phase!=EOVBayPhase::Entering);
+        ship->SetActorEnableCollision(false);
+    }
+    RefreshMeshes();
 }
 
 bool AOVBasePresentation::SaveTrial(FString& message) const

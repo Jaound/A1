@@ -17,6 +17,8 @@ class UOVDevelopmentSubsystem;
 class UOVHeroSubsystem;
 class UInstancedStaticMeshComponent;
 class UStaticMeshComponent;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
 UENUM(BlueprintType)
 enum class EOVInputMode : uint8 { None, Move, Target, Heading, Repair, Survey, BoardingTarget, DockingTarget };
 UENUM(BlueprintType)
@@ -62,6 +64,19 @@ class ORBITALVANGUARD_API AOVController : public APlayerController
  GENERATED_BODY()
 public:
  AOVController();
+ friend struct FOVCampaignBase;
+ friend struct FOVCampaignCombat;
+ friend struct FOVCampaign;
+ TArray<uint8> PendingCampaignSave;
+ TSharedPtr<struct FOVCampaign> Campaign;
+ TSharedPtr<class SWidget> CampaignOverlay;
+ UFUNCTION(BlueprintCallable, Category="Campaign") bool CampaignAction(FName Command);
+ UFUNCTION(BlueprintPure, Category="Campaign") FString CampaignReport() const;
+ void ShowCampaignMenu();
+ void HideCampaignOverlay();
+ void EndCampaign();
+ bool BeginCampaign(FName Mode);
+ bool IsCampaignAtlasOpen() const;
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UOVDevelopmentSubsystem> Development;
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UOVHeroSubsystem> Heroes;
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Interior") TObjectPtr<UOVInteriorSubsystem> Interior;
@@ -88,6 +103,9 @@ public:
  UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Presentation") TObjectPtr<UInstancedStaticMeshComponent> HullImpactMeshes;
  UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Presentation") TObjectPtr<UStaticMeshComponent> SpaceSkyboxMesh;
  UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Presentation") TObjectPtr<UStaticMeshComponent> DistantPlanetMesh;
+ UPROPERTY(Transient) TObjectPtr<UMaterialInterface> OriginalPlanetMaterial;
+ UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> CampaignPlanetMaterial;
+ int32 ActivePlanetPalette=INDEX_NONE;
  UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Presentation") TObjectPtr<UInstancedStaticMeshComponent> StarfieldMeshes;
  UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Presentation") TObjectPtr<UInstancedStaticMeshComponent> AsteroidMeshes;
  UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Presentation") TObjectPtr<UStaticMeshComponent> BlackHoleMeshes;

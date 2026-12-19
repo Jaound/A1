@@ -12,7 +12,26 @@
 
 namespace OVInteriorUI
 {
-const FLinearColor Ink(.8f,.9f,1), Accent(.2f,.9f,1), Enemy(1,.3f,.15f), Panel(.008f,.02f,.04f,.985f);
+const FLinearColor Ink(.84f,.92f,1.f), Accent(.20f,.90f,1.f), Enemy(1.f,.32f,.22f), Panel(.008f,.018f,.034f,1.f);
+FLinearColor FacilityAccent(EOVFacilityType Type)
+{
+ switch(Type){
+ case EOVFacilityType::Core: return FLinearColor(1.f,.78f,.24f);
+ case EOVFacilityType::Bridge: return FLinearColor(.20f,.92f,1.f);
+ case EOVFacilityType::WeaponControl:
+ case EOVFacilityType::Ammo:
+ case EOVFacilityType::Capacitor:
+ case EOVFacilityType::MissileStorage: return FLinearColor(1.f,.56f,.22f);
+ case EOVFacilityType::ShieldControl:
+ case EOVFacilityType::Interception: return FLinearColor(.28f,.70f,1.f);
+ case EOVFacilityType::Hangar:
+ case EOVFacilityType::FighterControl:
+ case EOVFacilityType::Boarding: return FLinearColor(.20f,.88f,.74f);
+ case EOVFacilityType::LifeSupport:
+ case EOVFacilityType::Security: return FLinearColor(.28f,.90f,.54f);
+ default: return FLinearColor(.42f,.64f,.80f);
+ }
+}
 FString Facility(EOVFacilityType Type)
 {
  const TCHAR* Names[]={TEXT("빈 방"),TEXT("코어"),TEXT("함교"),TEXT("생명 유지"),TEXT("엔진"),TEXT("무기 제어"),TEXT("탄약고"),TEXT("축전실"),TEXT("미사일"),TEXT("쉴드 제어"),TEXT("레이더"),TEXT("요격 제어"),TEXT("포드 발사"),TEXT("격납고"),TEXT("기체 관제"),TEXT("저장소"),TEXT("보안실")};
@@ -221,10 +240,14 @@ void AOVHUD::DrawInterior()
  const FBox2D Bounds=InteriorBounds();const float X=Bounds.Min.X,Y=Bounds.Min.Y,W=Bounds.GetSize().X,H=Bounds.GetSize().Y;
  TGuardValue<bool> Layer(bDrawingInterior,true);
  AddHitBox(Bounds.Min*UIScale,Bounds.GetSize()*UIScale,TEXT("InteriorBackground"),true,200);
- DrawRect(Panel,X,Y,W,H);
- if(!bInteriorMinimized)DrawLine(X+W-14,Y+H-2,X+W-2,Y+H-14,Accent,2);
+ DrawPanelFrame(X,Y,W,H,Panel,Accent,true,true,true);
+ DrawRect(FLinearColor(.020f,.048f,.084f,1.f),X+1,Y+2,W-2,30);
+ DrawLine(X+1,Y+32,X+W-1,Y+32,FLinearColor(.16f,.42f,.58f,.85f),1.f);
+ if(!bInteriorMinimized){
+  for(const float Grip:{6.f,11.f,16.f})DrawLine(X+W-Grip,Y+H-2,X+W-2,Y+H-Grip,Accent.CopyWithNewOpacity(.75f),1.2f);
+ }
  AOVShip* Ship=InteriorShip.Get();
- DrawText(TEXT("선내 작전 · ")+ShipDisplayName(Ship),ShipNameColor(Ship),X+12,Y+10,OVTypography::Font(EOVTextRole::Heading));
+ DrawText(FitLabel(OVTypography::Font(EOVTextRole::Heading),TEXT("선내 작전 · ")+ShipDisplayName(Ship),W-180.f),ShipNameColor(Ship),X+12,Y+7,OVTypography::Font(EOVTextRole::Heading));
  Button(TEXT("InteriorClose"),TEXT("X"),X+W-30,Y+2,26);
  Button(TEXT("InteriorMin"),bInteriorMinimized?TEXT("+"):TEXT("_"),X+W-60,Y+2,26);
  Button(TEXT("InteriorMax"),TEXT("[]"),X+W-90,Y+2,26);
@@ -234,7 +257,7 @@ void AOVHUD::DrawInterior()
  Button(TEXT("OpsBays"),TEXT("격납고"),X+118,Y+37,74);
  Button(TEXT("InteriorZoomOut"),TEXT("−"),X+W-74,Y+37,30);
  Button(TEXT("InteriorZoomIn"),TEXT("+"),X+W-40,Y+37,30);
- Button(TEXT("InteriorShipNext"),TEXT("다음 알려진 함선"),X+200,Y+37,130);
+ Button(TEXT("InteriorShipNext"),TEXT("다음 알려진 함선"),X+198,Y+37,132);
  if(!IsValid(Ship)||!Ship->Systems||!Ship->Systems->Layout||!Interior->IsStructureKnown(0,Ship))
  {
   DrawText(TEXT("내부 구조 미관측 · 아군의 실제 진입 후 표시됩니다."),Ink,X+24,Y+110,OVTypography::Font(EOVTextRole::Body));
@@ -244,12 +267,15 @@ void AOVHUD::DrawInterior()
  const auto* Play=PC->GetPlayScenario();
  const bool Arena=Play && Play->ActiveId==TEXT("HeroArena");
  if(!Arena)InteriorTeamFilter=INDEX_NONE;
- const float Footer=Y+H-208, CardsX=X+174, Right=X+W-12, CardsWidth=Right-CardsX;
- const FLinearColor Surface(.025f,.052f,.084f), Soft(.43f,.61f,.7f);
+ const float Footer=Y+H-222, CardsX=X+174, Right=X+W-12, CardsWidth=Right-CardsX;
+ const FLinearColor Surface(.018f,.040f,.068f,1.f), Soft(.48f,.66f,.78f);
  for(int32 D=1;D<=L->DeckCount;++D)Button(FName(*FString::Printf(TEXT("InteriorDeck_%d"),D)),FString::Printf(TEXT("%d층"),D),X+12+(D-1)*64,Y+70,58,InteriorDeck==D);
- DrawRect(FLinearColor(.014f,.034f,.053f),X+10,Y+100,W-20,Footer-Y-103);
- DrawLine(X+10,Footer-2,Right,Footer-2,Accent,1);
- DrawRect(Surface,X+10,Footer+3,154,194);
+ const float MapBoxX=X+10, MapBoxY=Y+100, MapBoxW=W-20, MapBoxH=Footer-Y-104;
+ DrawPanelFrame(MapBoxX,MapBoxY,MapBoxW,MapBoxH,FLinearColor(.010f,.024f,.042f,1.f),FLinearColor(.15f,.38f,.54f,.85f),false,false,false);
+ for(float GX=MapBoxX+36.f;GX<MapBoxX+MapBoxW-4.f;GX+=36.f)DrawLine(GX,MapBoxY+1,GX,MapBoxY+MapBoxH-1,FLinearColor(.045f,.11f,.17f,.42f),1.f);
+ for(float GY=MapBoxY+36.f;GY<MapBoxY+MapBoxH-4.f;GY+=36.f)DrawLine(MapBoxX+1,GY,MapBoxX+MapBoxW-1,GY,FLinearColor(.045f,.11f,.17f,.42f),1.f);
+ DrawLine(X+10,Footer-2,Right,Footer-2,Accent.CopyWithNewOpacity(.75f),1.2f);
+ DrawPanelFrame(X+10,Footer+3,154,193,Surface,FLinearColor(.16f,.42f,.58f,.85f),false,false,false);
 
  TArray<const FOVInteriorUnitRecord*> Own,VisibleCards;
  const FOVInteriorUnitRecord* Focus=nullptr;
@@ -305,14 +331,15 @@ void AOVHUD::DrawInterior()
   const auto& U=*VisibleCards[Index];
   const float CX=CardsX+Column*Pitch,CY=Footer+68+Row*49,CW=Pitch-4;
   const bool Selected=InteriorSelectedUnits.Contains(U.UnitId);
-  DrawRect(Selected?FLinearColor(.035f,.21f,.26f):Surface,CX,CY,CW,45);
-  if(Selected)DrawRect(Accent,CX,CY,3,45);
+  const bool Hovered=HoverCanvasPos.X>=CX && HoverCanvasPos.X<=CX+CW && HoverCanvasPos.Y>=CY && HoverCanvasPos.Y<=CY+45;
+  DrawPanelFrame(CX,CY,CW,45,Selected?FLinearColor(.032f,.17f,.23f,1.f):Hovered?FLinearColor(.026f,.062f,.105f,1.f):Surface,Selected?Accent:Hovered?FLinearColor(.24f,.66f,.84f,.95f):FLinearColor(.12f,.28f,.42f,.85f),false,false,false);
+  if(Selected)DrawRect(Accent,CX+1,CY+1,3,43);
   const auto* Def=U.DefinitionId.IsNone()?nullptr:Roster->Definition(U.DefinitionId);
+  DrawRect(FLinearColor(.03f,.065f,.10f,1.f),CX+5,CY+4,32,32);
   if(Def && Def->Portrait)DrawTexture(Def->Portrait,CX+5,CY+4,32,32,0,0,1,1);
   else {
    const bool Soldier=U.Role==EOVInteriorRole::Trooper;
    const FLinearColor Badge=Soldier?Soft:FLinearColor(.93f,.68f,.3f);
-   DrawRect(FLinearColor(.045f,.082f,.11f),CX+5,CY+4,32,32);
    // Helmet and shoulder silhouette doubles as the fallback portrait.
    DrawRect(Badge,CX+16,CY+8,10,10);
    DrawRect(Panel,CX+18,CY+12,8,2);
@@ -323,11 +350,10 @@ void AOVHUD::DrawInterior()
   const float Bar=CW-46;
   const auto NameRole=U.Role==EOVInteriorRole::Trooper?EOVTextRole::Body:EOVTextRole::HeroName;
   const FString Label=FitLabel(OVTypography::Font(NameRole),CardName(U),Bar);
-  Text(Label,Ink,CX+40,CY+2,NameRole);
-  Text(OVInteriorUI::State(U.State),Soft,CX+40,CY+18);
+  Text(Label,Ink,CX+41,CY+2,NameRole);
+  Text(OVInteriorUI::State(U.State),Soft,CX+41,CY+18);
   const float HP=FMath::Clamp(U.HP/FMath::Max(1.f,U.MaxHP),0.f,1.f);
-  DrawRect(Panel,CX+40,CY+36,Bar,4);
-  DrawRect(HP<.35f?Enemy:Accent,CX+40,CY+36,Bar*HP,4);
+  DrawProgressBar(CX+41,CY+36,Bar,5,HP,HP<.35f?Enemy:Accent);
   const FName Action(*FString::Printf(TEXT("InteriorCard_%d"),U.UnitId));
   AddHitBox(FVector2D(CX,CY)*UIScale,FVector2D(CW,45)*UIScale,Action,true,211);
   ActionCenters.Add(Action,FVector2D(CX+CW*.5,CY+22));
@@ -338,15 +364,15 @@ void AOVHUD::DrawInterior()
  const float TrackWidth=InteriorScrollTrack.GetSize().X;
  InteriorThumbWidth=TrackWidth*Columns/FMath::Max(Columns,TotalColumns);
  const float ThumbLeft=InteriorScrollTrack.Min.X+(InteriorLastColumn?(TrackWidth-InteriorThumbWidth)*InteriorCardColumn/InteriorLastColumn:0);
- DrawRect(Surface,InteriorScrollTrack.Min.X,TrackY+5,TrackWidth,9);
- DrawRect(InteriorLastColumn?Accent:Soft,ThumbLeft,TrackY+5,InteriorThumbWidth,9);
+ DrawPanelFrame(InteriorScrollTrack.Min.X,TrackY+5,TrackWidth,9,FLinearColor(.012f,.028f,.048f,1.f),FLinearColor(.12f,.30f,.44f,.85f),false,false,false);
+ DrawRect(InteriorLastColumn?Accent:Soft.CopyWithNewOpacity(.55f),ThumbLeft+1,TrackY+6,FMath::Max(4.f,InteriorThumbWidth-2.f),7);
  if(InteriorLastColumn){
   Button(TEXT("InteriorPrev"),TEXT("◀"),CardsX,TrackY-3,29);
   Button(TEXT("InteriorNext"),TEXT("▶"),Right-29,TrackY-3,29);
  }
  const int32 SlotIndex=L->GetSlotIndex(InteriorTargetSlot);
  const bool roomSelected=L->Slots.IsValidIndex(SlotIndex);
- const float MapTop=Y+104,MapBottom=Footer-(roomSelected?46.f:5.f);
+ const float MapTop=Y+104,MapBottom=Footer-(roomSelected?48.f:6.f);
  // Fit this deck's room centers to the available map, leaving room for labels and occupants.
  FBox2D Rooms(ForceInit);
  for(const auto& Slot:L->Slots)if(Slot.DeckId==InteriorDeck)Rooms+=FVector2D(Slot.LocalCenter.X,Slot.LocalCenter.Y);
@@ -356,8 +382,9 @@ void AOVHUD::DrawInterior()
   const double NX=FMath::Clamp((Local.X-Mid.X)/FMath::Max(1.,RoomExtent.X),-1.12,1.12);
   const double NY=FMath::Clamp((Local.Y-Mid.Y)/FMath::Max(1.,RoomExtent.Y),-1.12,1.12);
   return FVector2D(X+W*.5+NX*(W*.5-78)*InteriorMapScale,
-      (MapTop+MapBottom)*.5-18+NY*FMath::Max(10.f,(MapBottom-MapTop)*.5f-46)*InteriorMapScale);
+      (MapTop+MapBottom)*.5-14+NY*FMath::Max(10.f,(MapBottom-MapTop)*.5f-44)*InteriorMapScale);
  };
+ TMap<FName,TArray<int32>> DeckLinks;
  for(const auto& Link:L->Connections)
  {
   const int32 AI=L->GetSlotIndex(Link.FromSlot),BI=L->GetSlotIndex(Link.ToSlot);
@@ -365,27 +392,53 @@ void AOVHUD::DrawInterior()
   const auto& A=L->Slots[AI];const auto& B=L->Slots[BI];
   if(A.DeckId!=InteriorDeck&&B.DeckId!=InteriorDeck)continue;
   const FVector2D P=Project(A.LocalCenter),Q=Project(B.LocalCenter);
-  if(A.DeckId==B.DeckId)DrawLine(P.X,P.Y,Q.X,Q.Y,FLinearColor(.25f,.4f,.5f),2);
-  else DrawText(FString::Printf(TEXT("↕%d층"),A.DeckId==InteriorDeck?B.DeckId:A.DeckId),Accent,P.X+15,P.Y-18,OVTypography::Font(EOVTextRole::Numeric));
+  if(A.DeckId==B.DeckId){
+   DrawLine(P.X,P.Y,Q.X,Q.Y,FLinearColor(.09f,.28f,.42f,.55f),5.f);
+   DrawLine(P.X,P.Y,Q.X,Q.Y,FLinearColor(.26f,.54f,.72f,.92f),1.8f);
+  }
+  else {
+   const FName LocalSlot=A.DeckId==InteriorDeck?A.SlotId:B.SlotId;
+   const int32 TargetDeck=A.DeckId==InteriorDeck?B.DeckId:A.DeckId;
+   DeckLinks.FindOrAdd(LocalSlot).AddUnique(TargetDeck);
+  }
  }
  if(Focus)for(int32 I=1;I<Focus->Path.Num();++I)
  {
   const int32 A=L->GetSlotIndex(Focus->Path[I-1]),B=L->GetSlotIndex(Focus->Path[I]);
   if(!L->Slots.IsValidIndex(A)||!L->Slots.IsValidIndex(B)||L->Slots[A].DeckId!=InteriorDeck||L->Slots[B].DeckId!=InteriorDeck)continue;
   const FVector2D P=Project(L->Slots[A].LocalCenter),Q=Project(L->Slots[B].LocalCenter);
-  DrawLine(P.X,P.Y,Q.X,Q.Y,FLinearColor(.3f,1,.45f),3);
+  DrawLine(P.X,P.Y,Q.X,Q.Y,FLinearColor(.16f,.85f,.38f,.35f),6.f);
+  DrawLine(P.X,P.Y,Q.X,Q.Y,FLinearColor(.30f,1.f,.50f),2.5f);
  }
  TArray<FBox2D> Markers;
  for(const auto& Slot:L->Slots)if(Slot.DeckId==InteriorDeck)
  {
   const FVector2D P=Project(Slot.LocalCenter);
-  Markers.Emplace(P-FVector2D(35,13),P+FVector2D(35,14));
+  Markers.Emplace(P-FVector2D(36,14),P+FVector2D(36,15));
   Button(FName(*(TEXT("InteriorSlot_")+Slot.SlotId.ToString())),Facility(Slot.Facility),P.X-35,P.Y-13,70,Slot.SlotId==InteriorTargetSlot);
+  if(Slot.Facility!=EOVFacilityType::None)DrawRect(FacilityAccent(Slot.Facility),P.X-34,P.Y-12,68,2);
   const int32 SI=L->GetSlotIndex(Slot.SlotId);
   if(Ship->Systems->Slots.IsValidIndex(SI) && (Ship->Systems->FactionId==0 || Own.ContainsByPredicate([&](const auto* U){return Living(*U)&&U->NodeId==Slot.SlotId;}))){
    const float Ratio=FMath::Clamp(Ship->Systems->Slots[SI].HP/FMath::Max(1.f,Slot.MaxFacilityHP),0.f,1.f);
-   DrawRect(Panel,P.X-32,P.Y+9,64,3);DrawRect(Ratio<.4f?Enemy:Accent,P.X-32,P.Y+9,64*Ratio,3);
+   DrawProgressBar(P.X-32,P.Y+9,64,3,Ratio,Ratio<.4f?Enemy:Accent);
    if(Ratio<=0)Text(TEXT("×"),Enemy,P.X+21,P.Y-12);
+  }
+  if(TArray<int32>* Targets=DeckLinks.Find(Slot.SlotId); Targets && !Targets->IsEmpty()){
+   Targets->Sort();
+   FString Badge=TEXT("↕");
+   for(int32 T=0;T<Targets->Num();++T){
+    if(T>0)Badge+=TEXT("·");
+    Badge+=FString::FromInt((*Targets)[T]);
+   }
+   Badge+=TEXT("층");
+   float BW=0,BH=0;
+   GetTextSize(Badge,BW,BH,OVTypography::Font(EOVTextRole::Numeric));
+   const float PillW=BW+10.f, PillH=16.f;
+   const float PillX=FMath::Clamp(float(P.X)-PillW*.5f,MapBoxX+4.f,MapBoxX+MapBoxW-PillW-4.f);
+   const float PillY=FMath::Clamp(float(P.Y)-31.f,MapTop+2.f,MapBottom-PillH-2.f);
+   DrawPanelFrame(PillX,PillY,PillW,PillH,FLinearColor(.014f,.045f,.075f,.98f),Accent.CopyWithNewOpacity(.85f),false,false,false);
+   DrawText(Badge,Accent,PillX+5.f,PillY+1.f,OVTypography::Font(EOVTextRole::Numeric));
+   Markers.Emplace(FVector2D(PillX-2,PillY-2),FVector2D(PillX+PillW+2,PillY+PillH+2));
   }
  }
  // Squads are split by room, allegiance and visibility. A separated survivor keeps a marker.
@@ -561,27 +614,31 @@ void AOVHUD::DrawInterior()
     FVector2D Point=Project(Entry.LocalPoint);
     Point.X=FMath::Clamp(Point.X,X+16.,X+W-16.);
     Point.Y=FMath::Clamp(Point.Y,MapTop+5.,MapBottom-5.);
-    const FVector2D Label(FMath::Clamp(Point.X+9.,X+12.,X+W-72.),
-        FMath::Clamp(Point.Y+(I==0?-29:17),MapTop+2.,MapBottom-18.));
+    const FString EntryText=I==0?TEXT("A팀 진입점"):TEXT("B팀 진입점");
+    float ETW=0,ETH=0;GetTextSize(EntryText,ETW,ETH,OVTypography::Font(EOVTextRole::Body));
+    const float BoxW=ETW+10.f;
+    const FVector2D Label(FMath::Clamp(Point.X+9.,double(X+14.f),double(X+W-BoxW-14.f)),
+        FMath::Clamp(Point.Y+(I==0?-29:17),double(MapTop+2.f),double(MapBottom-20.f)));
     DrawLine(Point.X-4,Point.Y,Point.X+4,Point.Y,Color,2);
     DrawLine(Point.X,Point.Y-4,Point.X,Point.Y+4,Color,2);
     if(Labelled.Contains(Entry.SlotId))continue;
     Labelled.Add(Entry.SlotId);
-    DrawLine(Point.X,Point.Y,Label.X,Label.Y+7,Color,1);
-    DrawRect(Panel,Label.X,Label.Y,61,17);
-    DrawText(I==0?TEXT("A팀 진입점"):TEXT("B팀 진입점"),Color,Label.X+2,Label.Y,OVTypography::Font(EOVTextRole::Body));
+    DrawLine(Point.X,Point.Y,Label.X+(Label.X>Point.X?0.f:BoxW),Label.Y+9,Color,1.2f);
+    DrawPanelFrame(Label.X,Label.Y,BoxW,18.f,Panel,Color,false,false,false);
+    DrawText(EntryText,Color,Label.X+5,Label.Y+1,OVTypography::Font(EOVTextRole::Body));
    }
-   if(HasEntry)Button(I==0?TEXT("InteriorEntryA"):TEXT("InteriorEntryB"),I==0?TEXT("A 진입층"):TEXT("B 진입층"),X+318+I*84,Y+37,80);
+   if(HasEntry)Button(I==0?TEXT("InteriorEntryA"):TEXT("InteriorEntryB"),I==0?TEXT("A 진입층"):TEXT("B 진입층"),X+336+I*84,Y+37,80);
   }
  }
  if(PC->bDeveloperMode)Text(L->LayoutVersion.ToString(),Soft,X+W-165,Y+77);
  if(roomSelected&&Ship->Systems->Slots.IsValidIndex(SlotIndex))
  {
   const auto& Slot=L->Slots[SlotIndex];const auto& S=Ship->Systems->Slots[SlotIndex];
-  DrawRect(Surface,X+12,Footer-44,W-24,41);
-  Text(RoomFunction(Slot.Facility),Ink,X+18,Footer-42);
+  DrawPanelFrame(X+12,Footer-45,W-24,42,Surface,FacilityAccent(Slot.Facility),false,false,false);
+  DrawRect(FacilityAccent(Slot.Facility),X+13,Footer-44,3,40);
+  Text(FitLabel(OVTypography::Font(EOVTextRole::Body),RoomFunction(Slot.Facility),W-44.f),Ink,X+21,Footer-42);
   const TCHAR* effect=Slot.Facility==EOVFacilityType::Bridge?TEXT("함교를 빼앗은 직후에는 기존 이동·공격 명령이 취소됩니다."):Slot.Facility==EOVFacilityType::None?TEXT("점령과 공작은 시설이 있는 방에서 명령할 수 있습니다."):TEXT("점령하면 상대가 이 방을 쓸 수 없습니다. 공작은 시설 HP를 0으로 만듭니다.");
-  Text(effect,Soft,X+18,Footer-23);
+  Text(FitLabel(OVTypography::Font(EOVTextRole::Body),effect,W-44.f),Soft,X+21,Footer-23);
   Text(Facility(Slot.Facility)+FString::Printf(TEXT(" · %d층"),Slot.DeckId),Accent,X+18,Footer+131);
   const bool Observed=Ship->Systems->FactionId==0||Own.ContainsByPredicate([&](const auto* U){return Living(*U)&&U->State!=EOVInteriorState::InTransit&&U->State!=EOVInteriorState::RescueWaiting&&U->NodeId==Slot.SlotId;});
   if(Observed){
@@ -594,5 +651,13 @@ void AOVHUD::DrawInterior()
  const float CommandWidth=CardsWidth/UE_ARRAY_COUNT(Commands);
  for(int32 I=0;I<UE_ARRAY_COUNT(Commands);++I)Button(Commands[I],Labels[I],CardsX+I*CommandWidth,Footer+3,CommandWidth-5);
  const FString Feedback=Focus&&InteriorSelectedUnits.Num()==1&&!Focus->Reason.IsEmpty()?Focus->Reason:InteriorFeedback;
- if(!Feedback.IsEmpty())Text(Feedback.Left(56),FLinearColor(1,.8f,.25f),CardsX,Y+H-15);
+ const float StatusY=Y+H-23.f;
+ DrawRect(FLinearColor(.012f,.028f,.048f,1.f),X+10,StatusY,W-20,19);
+ DrawLine(X+10,StatusY,Right,StatusY,FLinearColor(.12f,.28f,.40f,.75f),1.f);
+ if(!Feedback.IsEmpty()){
+  DrawRect(FLinearColor(1.f,.78f,.25f),X+12,StatusY+4,3,11);
+  Text(FitLabel(OVTypography::Font(EOVTextRole::Body),Feedback,W-36.f),FLinearColor(1.f,.82f,.30f),X+20,StatusY+1);
+ }else{
+  Text(TEXT("방 선택 후 명령을 지시하거나 카드를 클릭해 인원을 선택하세요"),Soft.CopyWithNewOpacity(.8f),X+16,StatusY+1);
+ }
 }

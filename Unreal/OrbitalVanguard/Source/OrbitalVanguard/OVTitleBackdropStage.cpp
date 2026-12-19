@@ -194,24 +194,24 @@ void UOVTitleBackdropStage::RebuildLiveProxyStage(const FOVTitleBackdropFormatio
         Cam->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
         Cam->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure = false;
         Cam->PostProcessSettings.bOverride_AutoExposureBias = true;
-        Cam->PostProcessSettings.AutoExposureBias = -0.75f;
+        Cam->PostProcessSettings.AutoExposureBias = 0.12f;
 
         Cam->PostProcessSettings.bOverride_ColorContrast = true;
-        Cam->PostProcessSettings.ColorContrast = FVector4(1.35f, 1.35f, 1.38f, 1.0f);
+        Cam->PostProcessSettings.ColorContrast = FVector4(1.18f, 1.18f, 1.22f, 1.0f);
 
         Cam->PostProcessSettings.bOverride_ColorGamma = true;
-        Cam->PostProcessSettings.ColorGamma = FVector4(0.88f, 0.88f, 0.88f, 1.0f);
+        Cam->PostProcessSettings.ColorGamma = FVector4(0.96f, 0.96f, 0.99f, 1.0f);
 
         Cam->PostProcessSettings.bOverride_ColorGain = true;
-        Cam->PostProcessSettings.ColorGain = FVector4(1.02f, 1.02f, 1.05f, 1.0f);
+        Cam->PostProcessSettings.ColorGain = FVector4(1.04f, 1.05f, 1.08f, 1.0f);
 
         Cam->PostProcessSettings.bOverride_VignetteIntensity = true;
-        Cam->PostProcessSettings.VignetteIntensity = 0.40f;
+        Cam->PostProcessSettings.VignetteIntensity = 0.32f;
 
         Cam->PostProcessSettings.bOverride_BloomIntensity = true;
-        Cam->PostProcessSettings.BloomIntensity = 0.45f;
+        Cam->PostProcessSettings.BloomIntensity = 0.55f;
         Cam->PostProcessSettings.bOverride_BloomThreshold = true;
-        Cam->PostProcessSettings.BloomThreshold = 1.0f;
+        Cam->PostProcessSettings.BloomThreshold = 0.95f;
         Cam->PostProcessSettings.bOverride_ToneCurveAmount = true;
         Cam->PostProcessSettings.ToneCurveAmount = 1.0f;
 
@@ -222,12 +222,12 @@ void UOVTitleBackdropStage::RebuildLiveProxyStage(const FOVTitleBackdropFormatio
         }
     }
 
-    // 3. Directional Key Light (Far-side Sun shining back towards camera; near hulls in dramatic shadow, razor-sharp rim highlights)
+    // 3. Directional Key Light (3/4 upper-front-left sun catching 4K normal-mapped hull plating & crisp deck shadows)
     KeyLightComponent = NewObject<UDirectionalLightComponent>(StageActor);
     KeyLightComponent->SetupAttachment(Root);
-    KeyLightComponent->SetRelativeRotation(FRotator(-18.f, -152.f, 0.f));
-    KeyLightComponent->SetLightColor(FLinearColor(1.0f, 0.98f, 0.95f));
-    KeyLightComponent->SetIntensity(8.5f);
+    KeyLightComponent->SetRelativeRotation(FRotator(-32.f, 52.f, 0.f));
+    KeyLightComponent->SetLightColor(FLinearColor(1.0f, 0.97f, 0.93f));
+    KeyLightComponent->SetIntensity(7.2f);
     KeyLightComponent->SetAtmosphereSunLight(true);
     KeyLightComponent->SetAtmosphereSunLightIndex(0);
     KeyLightComponent->SetCastShadows(true);
@@ -236,37 +236,52 @@ void UOVTitleBackdropStage::RebuildLiveProxyStage(const FOVTitleBackdropFormatio
     KeyLightComponent->SetDynamicShadowCascades(4);
     KeyLightComponent->RegisterComponent();
 
-    // 4. Directional Rim Light (Grazing top-rim catching silhouettes from far-side)
+    // 4. Directional Rim Light (Electric cyan-blue rim catching hull silhouettes from far-right)
     RimLightComponent = NewObject<UDirectionalLightComponent>(StageActor);
     RimLightComponent->SetupAttachment(Root);
-    RimLightComponent->SetRelativeRotation(FRotator(-12.f, -118.f, 0.f));
-    RimLightComponent->SetLightColor(FLinearColor(0.2f, 0.65f, 1.0f));
-    RimLightComponent->SetIntensity(1.5f);
+    RimLightComponent->SetRelativeRotation(FRotator(-12.f, -136.f, 0.f));
+    RimLightComponent->SetLightColor(FLinearColor(0.24f, 0.74f, 1.0f));
+    RimLightComponent->SetIntensity(3.4f);
     RimLightComponent->SetCastShadows(false);
     RimLightComponent->RegisterComponent();
 
-    // 4b. Directional Planetary Bounce Light (Subtle, deep oceanic ambient fill)
+    // 4b. Directional Planetary Bounce Light (Deep oceanic blue fill rising from the planet limb)
     BounceLightComponent = NewObject<UDirectionalLightComponent>(StageActor);
     BounceLightComponent->SetupAttachment(Root);
-    BounceLightComponent->SetRelativeRotation(FRotator(60.f, 35.f, 0.f));
-    BounceLightComponent->SetLightColor(FLinearColor(0.015f, 0.045f, 0.10f));
-    BounceLightComponent->SetIntensity(0.18f);
+    BounceLightComponent->SetRelativeRotation(FRotator(48.f, -148.f, 0.f));
+    BounceLightComponent->SetLightColor(FLinearColor(0.10f, 0.36f, 0.78f));
+    BounceLightComponent->SetIntensity(1.35f);
     BounceLightComponent->SetCastShadows(false);
     BounceLightComponent->RegisterComponent();
 
-    // 5. Ambient Sky Light (Cosmic deep space subtle fill)
+    // 5. Ambient Sky Light (Deep space fill keeping shadow detail legible without washing out contrast)
     SkyLightComponent = NewObject<USkyLightComponent>(StageActor);
     SkyLightComponent->SetupAttachment(Root);
-    SkyLightComponent->SetLightColor(FLinearColor(0.015f, 0.025f, 0.04f));
-    SkyLightComponent->SetIntensity(0.06f);
+    SkyLightComponent->SetLightColor(FLinearColor(0.12f, 0.20f, 0.34f));
+    SkyLightComponent->SetIntensity(0.26f);
     SkyLightComponent->SetCastShadows(false);
     SkyLightComponent->RegisterComponent();
 
-    // 6. Space Skybox (8K Stars & Milky Way)
+    // 6. Space Skybox (8K Stars & Milky Way, with cooked M_MilkyWaySky fallback for Shipping)
     UStaticMesh* SkyboxMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/StarfieldFree/Mesh/SM_StarSphereFree.SM_StarSphereFree"), nullptr, LOAD_NoWarn);
+    UMaterialInterface* SkyMat = SkyboxMesh
+        ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/StarfieldFree/Materials/Material_Instance/MI_Starfield_Stars_Free.MI_Starfield_Stars_Free"), nullptr, LOAD_NoWarn)
+        : nullptr;
+    if (!SkyboxMesh || !SkyMat)
+    {
+        if (UMaterialInterface* MilkyWayMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Presentation/Environment/SpaceSkybox/M_MilkyWaySky.M_MilkyWaySky"), nullptr, LOAD_NoWarn))
+        {
+            SkyboxMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"), nullptr, LOAD_NoWarn);
+            SkyMat = MilkyWayMat;
+        }
+    }
     if (!SkyboxMesh)
     {
         SkyboxMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Presentation/Environment/SpaceSkybox/SM_Source.SM_Source"), nullptr, LOAD_NoWarn);
+    }
+    if (!SkyMat)
+    {
+        SkyMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Presentation/Environment/SpaceSkybox/M_Source.M_Source"), nullptr, LOAD_NoWarn);
     }
     if (SkyboxMesh)
     {
@@ -275,12 +290,8 @@ void UOVTitleBackdropStage::RebuildLiveProxyStage(const FOVTitleBackdropFormatio
         SkyboxComponent->SetStaticMesh(SkyboxMesh);
         SkyboxComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         SkyboxComponent->SetCastShadow(false);
+        SkyboxComponent->SetVisibleInRayTracing(false);
 
-        UMaterialInterface* SkyMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/StarfieldFree/Materials/Material_Instance/MI_Starfield_Stars_Free.MI_Starfield_Stars_Free"), nullptr, LOAD_NoWarn);
-        if (!SkyMat)
-        {
-            SkyMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Presentation/Environment/SpaceSkybox/M_Source.M_Source"), nullptr, LOAD_NoWarn);
-        }
         if (SkyMat)
         {
             SkyboxComponent->SetMaterial(0, SkyMat);
@@ -447,7 +458,13 @@ void UOVTitleBackdropStage::RebuildLiveProxyStage(const FOVTitleBackdropFormatio
         }
     }
 
-    // 8. In-game SM_Hull ship meshes with readable hull plating materials
+    // 8. In-game SM_Hull ship meshes with readable hull plating materials + subtle ion thruster glows
+    UStaticMesh* ThrusterSphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"), nullptr, LOAD_NoWarn);
+    UStaticMesh* ThrusterCone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"), nullptr, LOAD_NoWarn);
+    UMaterialInterface* ThrusterCoreMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Presentation/Effects/M_ThrusterCore.M_ThrusterCore"), nullptr, LOAD_NoWarn);
+    UMaterialInterface* ThrusterJetMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Presentation/Effects/M_ThrusterJet.M_ThrusterJet"), nullptr, LOAD_NoWarn);
+    const FRotator SternJetRot = FRotationMatrix::MakeFromZ(FVector(1.0f, 0.0f, 0.0f)).Rotator(); // SM_Hull bows point -X, stern is +X
+
     for (const FOVTitleBackdropShipSlot& Slot : Formation.Ships)
     {
         UStaticMesh* HullMesh = Cast<UStaticMesh>(Slot.StaticMeshPath.TryLoad());
@@ -466,19 +483,21 @@ void UOVTitleBackdropStage::RebuildLiveProxyStage(const FOVTitleBackdropFormatio
         MeshComp->SetRelativeRotation(Slot.RelativeRotation);
         MeshComp->SetRelativeScale3D(Slot.RelativeScale);
 
-        // Apply matching M_Readable material for full sci-fi hull plating and bevels
+        // Apply matching M_Readable material for full sci-fi hull plating and 4K normal detail
         FString MeshPathStr = Slot.StaticMeshPath.ToString();
         FString MatPathStr = MeshPathStr.Replace(TEXT("SM_Hull.SM_Hull"), TEXT("M_Readable.M_Readable"));
-        if (MeshPathStr.Contains(TEXT("SM_PC14_FullMesh")))
+        const bool bPC14 = MeshPathStr.Contains(TEXT("SM_PC14_FullMesh"));
+        if (bPC14)
         {
-            MatPathStr = TEXT("/Game/Presentation/PC14Full/M_PC14_FullReadable.M_PC14_FullReadable");
+            MatPathStr = TEXT("/Game/Presentation/PC14Full/M_PC14_FieldReadable.M_PC14_FieldReadable");
         }
         if (UMaterialInterface* HullMat = LoadObject<UMaterialInterface>(nullptr, *MatPathStr, nullptr, LOAD_NoWarn))
         {
             if (UMaterialInstanceDynamic* HullDyn = UMaterialInstanceDynamic::Create(HullMat, MeshComp))
             {
-                HullDyn->SetVectorParameterValue(TEXT("FactionTint"), FLinearColor(0.18f, 0.22f, 0.28f, 1.0f));
-                HullDyn->SetScalarParameterValue(TEXT("EmissiveFill"), 0.0f);
+                const float TintScale = bPC14 ? 0.55f : 1.0f;
+                HullDyn->SetVectorParameterValue(TEXT("FactionTint"), FLinearColor(0.76f * TintScale, 0.85f * TintScale, 0.96f * TintScale, 1.0f));
+                HullDyn->SetScalarParameterValue(TEXT("EmissiveFill"), 0.06f);
                 MeshComp->SetMaterial(0, HullDyn);
             }
             else
@@ -489,6 +508,54 @@ void UOVTitleBackdropStage::RebuildLiveProxyStage(const FOVTitleBackdropFormatio
 
         MeshComp->RegisterComponent();
         ShipMeshComponents.Add(MeshComp);
+
+        // Subtle dual engine thruster plumes behind the stern (+X in SM_Hull local coordinates)
+        if (ThrusterSphere && ThrusterCone && ThrusterCoreMat && ThrusterJetMat && !Slot.RoleTag.ToString().StartsWith(TEXT("Fighter")))
+        {
+            const FBoxSphereBounds Bounds = HullMesh->GetBounds();
+            const FVector E = Bounds.BoxExtent;
+            const FVector C = Bounds.Origin;
+            const float CoreRad = FMath::Clamp(float(E.Y) * 0.11f, 3.0f, 18.0f);
+            const float JetLen = FMath::Clamp(float(E.X) * 0.22f, 16.0f, 75.0f);
+            for (int32 SideIdx = 0; SideIdx < 2; ++SideIdx)
+            {
+                const float Sign = SideIdx == 0 ? -1.0f : 1.0f;
+                const FVector Nozzle = C + FVector(E.X * 1.01f, Sign * E.Y * 0.28f, 0.0f);
+
+                UStaticMeshComponent* Core = NewObject<UStaticMeshComponent>(StageActor);
+                Core->SetupAttachment(MeshComp);
+                Core->SetStaticMesh(ThrusterSphere);
+                Core->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Core->SetCastShadow(false);
+                Core->SetRelativeLocation(Nozzle + FVector(CoreRad * 0.45f, 0.0f, 0.0f));
+                Core->SetRelativeScale3D(FVector(CoreRad * 1.1f / 50.f, CoreRad / 50.f, CoreRad / 50.f));
+                if (UMaterialInstanceDynamic* CoreDyn = UMaterialInstanceDynamic::Create(ThrusterCoreMat, Core))
+                {
+                    CoreDyn->SetVectorParameterValue(TEXT("CoreColor"), FLinearColor(0.82f, 0.94f, 1.0f, 1.0f));
+                    CoreDyn->SetVectorParameterValue(TEXT("HaloColor"), FLinearColor(0.10f, 0.58f, 1.0f, 1.0f));
+                    CoreDyn->SetScalarParameterValue(TEXT("Intensity"), 0.95f);
+                    Core->SetMaterial(0, CoreDyn);
+                }
+                Core->RegisterComponent();
+
+                UStaticMeshComponent* Jet = NewObject<UStaticMeshComponent>(StageActor);
+                Jet->SetupAttachment(MeshComp);
+                Jet->SetStaticMesh(ThrusterCone);
+                Jet->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Jet->SetCastShadow(false);
+                Jet->SetRelativeLocation(Nozzle + FVector(CoreRad * 0.4f + JetLen * 0.5f, 0.0f, 0.0f));
+                Jet->SetRelativeRotation(SternJetRot);
+                Jet->SetRelativeScale3D(FVector(CoreRad * 1.15f / 50.f, CoreRad * 1.15f / 50.f, JetLen / 100.f));
+                if (UMaterialInstanceDynamic* JetDyn = UMaterialInstanceDynamic::Create(ThrusterJetMat, Jet))
+                {
+                    JetDyn->SetVectorParameterValue(TEXT("OuterColor"), FLinearColor(0.04f, 0.40f, 1.0f, 1.0f));
+                    JetDyn->SetVectorParameterValue(TEXT("InnerColor"), FLinearColor(0.74f, 0.94f, 1.0f, 1.0f));
+                    JetDyn->SetScalarParameterValue(TEXT("Intensity"), 1.15f);
+                    Jet->SetMaterial(0, JetDyn);
+                }
+                Jet->RegisterComponent();
+            }
+        }
     }
 }
 
@@ -497,6 +564,18 @@ void UOVTitleBackdropStage::StepIdleMotion(float DeltaSeconds)
     if (ActiveMode != EOVTitleBackdropMode::LiveProxyStage || !IsValid(TitleCameraActor))
     {
         return;
+    }
+
+    // Re-assert view target if PlayerController::BeginPlay initialized RangeCamera after HUD::BeginPlay.
+    if (UWorld* World = CachedWorld.Get())
+    {
+        if (APlayerController* PC = World->GetFirstPlayerController())
+        {
+            if (PC->GetViewTarget() != TitleCameraActor)
+            {
+                PC->SetViewTarget(TitleCameraActor);
+            }
+        }
     }
 
     IdleElapsedSeconds += FMath::Clamp(DeltaSeconds, 0.f, 0.1f);

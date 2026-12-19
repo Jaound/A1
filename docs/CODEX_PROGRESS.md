@@ -7,6 +7,12 @@
 - **알려진 제한 및 미확인 항목**: 탑승 병력·함재기가 있는 운영 함선의 시험 저장 제한은 알려진 제약이며, 실제 접안·재출항 중 영웅·병력·함재기 상태는 정상 보존된다(`ValidateBaseStage4.py` 검증). 자동화 셸 창 격리로 신규 `BaseStage4Final` 독립 창에서의 물리 마우스·키보드 직접 조작, 전체 함종별 도크 통과, 인원 지원소·아카데미 실물 마우스 조작은 직접 미확인 상태다. [상세 실행·검증·제한](validation/BaseTrial4/README.md)
 - **다음 재개 지점**: 기지 쉴드, 방어전, 도크 피격 비상 출항, 성계 간 수송, 캠페인 연동.
 
+## Windows 배포본과 함체 표면 복원 · 2026-11-25
+
+- 구현 및 원격 반영 `5405851`. 함선 15종과 함재기 1종의 4096² 원본 노멀 맵을 같은 UE 자산에 반입했다. 초계함은 기존 전용 재질을 사용한다. 함선 카드와 상세 화면에서 텍스처가 준비된 뒤 다시 촬영한다.
+- UE 5.8 Win64 Development Editor 빌드 성공. 실제 D3D12/SM6 에디터에서 출격 준비 화면의 16종 카드와 보급수리함 대형 프리뷰를 캡처했다. 별도 신규 프로필의 게임에서 시네마틱 등급을 확인했다.
+- Shipping용 재현 스크립트와 VC 런타임, DX11 호환 셰이더를 준비했다. 최종 배포 ZIP의 압축 해제 및 실제 플레이 검사 진행 중.
+
 ## 실습과 출격 준비 플레이테스트 수정 · 2026-11-25
 
 - 개발 시작 `b6d138f`, 기획 `d07deb5`, 주요 구현 `36bf102`, 16종 직접 조종·포인터 회귀 `c526339`. 기본 설정 및 기지 4단계의 별도 변경은 로컬에 유지한다.
@@ -882,3 +888,27 @@ SSD 작업본의 시작 커밋은 `e8bb100`이다. 기존 HUD·프리뷰·설정
 ### 2026-12-02 기지 실물 출입구 정렬과 하부 부양 장치
 
 기준 2317e9c. 논리 주소와 실측 소켓을 분리하고 건물 본체를 옮겨 통로와 외벽의 중심축을 맞췄다. 방어·방호·인원 지원 시설의 기본 메시 회전도 수정했다. 평평한 13종의 하부에 방어 플랫폼에서 가져온 장치 62개를 분산 배치했다. 수정 지점은 OVBasePresentation, MeasureBasePorts, PrepareBaseTrim, 관련 UE 반입 및 PIE 검사와 Base 외장 자산이다. 검증·이미지·재현 방법은 docs/validation/BasePortSeats/README.md에 있다.
+
+
+## 솔라리스 수복 전역 · 1차 통합
+- 시작점 개발 32b146b, 기획 d07deb5. 로컬 UI와 설정, 기존 스테이징 유지. 수정 전 접점 파일을 Saved/OVCampaignWork/Baseline에 보관.
+- 목표는 타이틀에서 도입 8장, 자유 전역, 독립 전술전으로 진입하여 동일 월드의 기지·함대·은하 지도를 사용하고 재개하는 것.
+- 기존 실습과 시험장 세션의 생성·해제 코드를 공유하고 캠페인 상태와 저장 슬롯은 분리한다. 신규 OVCampaign, OVCampaignMap, OVCampaignAtlas, OVCampaignBase, OVCampaignCombat 작업을 분리했다.
+- 미검증. 다음 단계는 조작·자원·전투 연결, 에디터 빌드와 실제 플레이 검사.
+
+### 솔라리스 · 전역 연결 중간 점검
+- OVCampaign 계열과 OVHUDCampaign, OVController, OVHUD, OVPlayScenarioSubsystem, OVTitleScreenWidget, 기지·전투 접점에 타이틀 선택, 전술/전략/기지 전환, 저장·재개를 연결했다. /Game/UI/Title/Solaris에 전용 주제화와 지휘관 초상 세트를 반입했다.
+- UE 5.8 OrbitalVanguardEditor Win64 Development 첫 빌드 통과. 별도 -OVCampaignQA 슬롯으로 Tools/ValidateSolaris.py 실행. 5개 모드 시작, 자유 전역 저장·복원, 도입부 C01–04 진행 확인. 첫 검사에서 호위함 베이 대기로 C05 중단, 카메라·베이·출항 검사 수정 후 재검사 중.
+- 1차 Campaign 자동 검사 7/8. IndustryCheckpoint의 월드 초기화를 수정하고 실제 출항과 후속 작전을 재검사한다. Win64 게임 첫 빌드는 작성 중인 헤더와 사용처 시점 불일치로 실패, 최종 소스로 재빌드 필요.
+
+### 솔라리스 · 조선과 7장 점검
+- 에디터와 게임 Win64 Development 빌드에 성공했다. 베이 높이·깊이 재탐색, 세계 컨텍스트와 출항 상태를 수정한 뒤 Campaign 자동 검사 10/10. 도입 PIE는 1~6장, 7장 안전 궤도 도달과 강습 전 수동 저장까지 확인했다. 해당 수동 저장을 불러와 재시험 중이다.
+- 실제 -game 캡처로 임무 선택과 은하 전역도, 1장 HUD를 확인했다. 첫 행성 재질의 비동기 컴파일 중 기본 셰이더가 표시되어 -NoAsyncShaderCompile로 다시 캡처해 대기와 지표를 확인했다. 새 재질은 Tools/BuildSolarisWorld.py, Content/UI/Title/Solaris/M_CampaignWorld. 기존 비캠페인 재질은 유지한다.
+- 보급수리함의 중력 경고 자동 정지, 자유 전역 시작 편성, 3막 인계 저장 접근 및 기지 저장 후 종료를 보완했다. 이 변경은 새 빌드에서 다시 검증한다.
+
+### 2026-12-19 솔라리스 · 플레이 가능한 1차 Windows 패키지
+
+- 도입 8장과 지휘권 인계, 자유 전역, 아이기스·특이점·오메가 진입, 기지·함대·전역도 연동과 저장을 연결했다. 주요 변경은 OVCampaign 계열, OVHUDCampaign, OVController, OVHUD, OVBase, OVPlayScenarioSubsystem, OVTitleScreenWidget, 시스템 저장용 접근점, Tools/BuildSolarisWorld.py와 ValidateSolaris.py, Content/UI/Title/Solaris 세 자산이다. 기존 작업과 Git 스테이징은 유지했다.
+- UE 5.8.4 Editor 및 게임 Win64 Development 빌드, Windows BuildCookRun 종료 코드 0. 전체 자동 검사 181/181(경고 동반 50, Campaign 11개 포함), PIE 명령 68/68, 후속 18/18. 이전 5장·7장 중단 경로는 8장 인계와 3막 복원까지 재검사했다. 독립 특이점 강습은 결과 도달 5개 검사 통과, 실제 전투 패배. 나포 후 탈출 성공은 미검증이다.
+- Windows에서 타이틀 진입, 선택, 저장, 재실행, 수동 복원, Space 재개를 직접 확인했다. 시험 패키지 로컬 Engine.ini에서 레이 트레이싱 지오메트리 예산을 2560MiB로 변경한 뒤 목표를 가리던 경고가 사라졌다. 종료 시 ini가 정리되어 테스트 패키지 Windows 폴더에 Solaris.cmd 실행 옵션으로 유지했다. 실행 경로와 명령, 화면 및 차이점은 docs/validation/Solaris/README.md와 Command.png, Atlas.png, Orbit.png에 남겼다.
+- 다음 단계는 독립 강습의 호위 세력 격파와 나포·이탈, 3~5막 수동 완주 및 두 방면 진격, 전초기지·수송선 세분화, 음성과 GPU별 점검이다. 첫 배포 테스트는 OrbitalVanguard-Playtests/Solaris-FirstCommand/Windows에서 진행한다.

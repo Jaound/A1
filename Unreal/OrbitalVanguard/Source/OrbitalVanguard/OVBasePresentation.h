@@ -6,6 +6,7 @@
 #include "OVBasePresentation.generated.h"
 
 class AOVShip;
+class AOVController;
 class UDirectionalLightComponent;
 class UStaticMeshComponent;
 class UStaticMesh;
@@ -22,6 +23,7 @@ struct FOVBayOrder
     TWeakObjectPtr<AOVShip> ExitBlocker;
     TArray<FName> RemovedGear;
     FString Wait;
+    FVector2D BayAlignment = FVector2D(1,0); // accessible depth fraction, vertical offset in cm
 };
 struct FOVResearchOrder { int32 Tech=0, Lab=0; float Time=0; };
 
@@ -69,14 +71,19 @@ public:
     FString OperationMessage;
     bool Reject(const FString& Why) { OperationMessage=Why; return false; }
     bool InService(int32 Index) const;
-    void BayPath(int32 Index,FVector& Inside,FVector& Outside, float LateralCm=0) const;
-    bool FitBerth(int32 Index,FName Hull,float& Offset, TConstArrayView<FOVBayOrder> Occupants) const;
+    void BayPath(int32 Index,FVector& Inside,FVector& Outside,float LateralCm=0,FVector2D Alignment=FVector2D(1,0)) const;
+    bool FitBerth(int32 Index,FName Hull,float& Offset,TConstArrayView<FOVBayOrder> Occupants,FVector2D* Alignment=nullptr) const;
     FString PlanDockBerth(int32 Index, AOVShip* Ship, TConstArrayView<FOVBayOrder> Occupants, FOVBayOrder& Reservation) const;
     bool IsDock(int32 Index) const;
     UPROPERTY(BlueprintReadWrite) bool bUnlimitedConstruction=false;
     UPROPERTY(BlueprintReadWrite) bool bInstantConstruction=false;
     UPROPERTY(BlueprintReadWrite) bool bIgnorePlacement=false;
     bool bTestLayout=false;
+    bool bCampaignBase=false;
+    bool bEarlyDestroyerResearch=false;
+    float ProductionRate=1.f;
+    OVBase::Error ExpandYard(int32 Index);
+    void SerializeCampaign(FArchive& Archive, AOVController& Controller);
     void RefreshMeshes();
     void HighlightModule(int32 Index);
     void AdvanceConstruction(float GameSeconds);

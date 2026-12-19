@@ -167,6 +167,7 @@ private:
     TMap<TWeakObjectPtr<AOVShip>,double> LastTeamLaunch;
     bool CanSendTeam(AOVShip* Target,const TArray<int32>& People);
     int32 NextBoardingTeamId=1;
+    friend struct FOVCampaignCombat;
     void RecordTeam(AOVShip* Target,const TArray<int32>& People);
     int32 NextPersonId = 1;
     int32 NextPodId = 1;

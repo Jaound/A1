@@ -247,6 +247,7 @@ public:
     UFUNCTION(BlueprintPure) bool ValidateInterior(AOVShip* Ship, TArray<FString>& Errors) const;
 private:
     friend class FOVHeroTacticalEffectsTest;
+    friend struct FOVCampaignCombat;
     struct FGraphState
     {
         TWeakObjectPtr<AOVShip> Ship;

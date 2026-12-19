@@ -116,24 +116,33 @@ bool AOVBasePresentation::QueueResearch(int32 t)
     if(t<1||t>=int(Technology::Count))return Reject(TEXT("지원하지 않는 기술"));
     if(Build.HasTechnology(Technology(t))||Science.ContainsByPredicate([t](const auto& j){return j.Tech==t;}))return Reject(TEXT("이미 보유 또는 연구 대기 중"));
     const auto& rule=Technologies[t];
-    if(Build.CoreTier()<rule.CoreTier||!Build.HasTechnology(rule.Prior))return Reject(TEXT("선행 기술 또는 코어 등급 부족"));
+    const bool sponsored = bEarlyDestroyerResearch && Technology(t)==Technology::HullMedium;
+    const int tier = sponsored ? 1 : rule.CoreTier;
+    if(Build.CoreTier()<tier||(!sponsored&&!Build.HasTechnology(rule.Prior)))return Reject(TEXT("선행 기술 또는 코어 등급 부족"));
     if(!Build.HasTechnology(rule.AdditionalPrior))return Reject(FString::Printf(TEXT("%s 연구 필요"),Technologies[int(rule.AdditionalPrior)].Name));
     int lab=INDEX_NONE, shortest=MAX_int32;
     for(int i=1;i<ModuleCount();++i){
         const auto& m=Build.Modules()[i];
-        if(m.Type!=Kind::Research||m.Level<rule.CoreTier||m.Remaining>0||!IsModuleConnected(i))continue;
+        if(m.Type!=Kind::Research||m.Level<tier||m.Remaining>0||!IsModuleConnected(i))continue;
         int count=0;for(const auto& j:Science)if(j.Lab==m.Id)++count;
         if(count<shortest){lab=i;shortest=count;}
     }
     if(lab<0)return Reject(TEXT("연결된 해당 등급 연구소 필요"));
-    if(!Build.Pay(ResearchPrice(t)))return Reject(TEXT("연구 자원 부족"));
+    if(sponsored)
+    {
+        // C02 starts the chassis project before the core promotion. The
+        // engineering package authorizes that promotion, not the new hull.
+        Build.UnlockTechnology(Technology::EngineeringII);
+    }
+    else if(!Build.Pay(ResearchPrice(t)))return Reject(TEXT("연구 자원 부족"));
     Science.Add({t,Build.Modules()[lab].Id,ResearchSeconds(t)});
-    OperationMessage=TEXT("연구 접수");return true;
+    OperationMessage=sponsored ? TEXT("사령부 지원 · 기지공학 II 인계, 중형 구축함 연구 시작") : TEXT("연구 접수");return true;
 }
 bool AOVBasePresentation::OrderHull(int32 i,FName hull)
 {
     if(i<0||i>=ModuleCount())return Reject(TEXT("조선소 선택 필요"));
     const auto& m=Build.Modules()[i]; const int size=Size(hull),grade=Grade(m.Type);
+    if(m.YardAnchor)return Reject(TEXT("조선소 승급 완료 후 건조할 수 있습니다."));
     if(!Yard(m.Type)||!size||size>grade||(grade==4&&size<3))return Reject(TEXT("조선소가 지원하지 않는 체급"));
     if(!Build.HasTechnology(Required(hull)))return Reject(TEXT("함체 기술 필요"));
     auto& order=Orders.AddDefaulted_GetRef();
@@ -173,7 +182,7 @@ void AOVBasePresentation::StartWaitingOrders()
         else if(i<0 || !IsModuleConnected(i) || Build.Modules()[i].Remaining>0)order.Wait=TEXT("조선소 완공·연결 대기");
         else if(!YardHulls(i).Contains(order.Hull) || !Build.HasTechnology(Required(order.Hull)))order.Wait=TEXT("함체 연구와 조선소 체급을 확인하세요");
         else if(UsedPoints(i)+HullWorkPoints(i,order.Hull)>MaxPoints(i))order.Wait=TEXT("작업칸 대기 · 완성함을 출격시키세요");
-        else if(!FitBerth(i,order.Hull,offset,Orders))order.Wait=TEXT("베이 공간 대기");
+        else if(!FitBerth(i,order.Hull,offset,Orders,&order.BayAlignment))order.Wait=TEXT("베이 내부 공간 부족 · 다른 조선소를 선택하세요.");
         else if(!Build.Pay(Price(order.Hull)))order.Wait=TEXT("건조 자원 부족");
         else{
             order.LateralCm=offset;
@@ -188,7 +197,7 @@ FGuid AOVBasePresentation::VesselId(AOVShip* s) const { return IsValid(s)?s->Bas
 AOVShip* AOVBasePresentation::FindVessel(FGuid id) const {for(const auto& o:Orders)if(o.Id==id)return o.Ship.Get();return nullptr;}
 int32 AOVBasePresentation::VesselPhase(FGuid id) const {for(const auto& o:Orders)if(o.Id==id)return int(o.Phase);return INDEX_NONE;}
 
-void AOVBasePresentation::BayPath(int32 i,FVector& inside,FVector& outside,float offset) const
+void AOVBasePresentation::BayPath(int32 i,FVector& inside,FVector& outside,float offset,FVector2D alignment) const
 {
     const auto k=Build.Modules()[i].Type;
     FVector berth,entry;
@@ -206,12 +215,18 @@ void AOVBasePresentation::BayPath(int32 i,FVector& inside,FVector& outside,float
     const FVector lateral=FVector::CrossProduct(FVector::UpVector,(entry-berth).GetSafeNormal());
     inside=tf.TransformPositionNoScale(berth+lateral*offset);
     outside=tf.TransformPositionNoScale(entry+(entry-berth).GetSafeNormal()*Def(k).FlightCells*CellCm);
+    inside=FMath::Lerp(outside,inside,alignment.X);
+    outside.Z+=alignment.Y;
+    inside.Z+=alignment.Y;
 }
-bool AOVBasePresentation::FitBerth(int32 i,FName hull,float& offset,TConstArrayView<FOVBayOrder> occupants) const
+bool AOVBasePresentation::FitBerth(int32 i,FName hull,float& offset,TConstArrayView<FOVBayOrder> occupants,FVector2D* alignment) const
 {
     const auto& m=Build.Modules()[i];
     const auto half=OVCalibration::GetHullWorldHalfExtent(hull);
     const float spacing=2*half.Y+100;
+    const bool fullBay=bCampaignBase && alignment && Points(m.Type,Size(hull))==Capacity(m.Type);
+    const auto box=FCollisionShape::MakeBox(half);
+    if (alignment) *alignment=FVector2D(1,0);
     for(int candidate=0;candidate<2*Capacity(m.Type)+1;++candidate){
         const float shift=(candidate%2?1:-1)*((candidate+1)/2)*spacing;
         FVector park,mouth;BayPath(i,park,mouth,shift);
@@ -224,7 +239,31 @@ bool AOVBasePresentation::FitBerth(int32 i,FName hull,float& offset,TConstArrayV
         if(overlaps)continue;
         const auto heading=(mouth-park).Rotation().Quaternion();
         FHitResult wall;
-        if(Meshes[i]->SweepComponent(wall,mouth,park,heading,FCollisionShape::MakeBox(half),true))continue;
+        if(Meshes[i]->SweepComponent(wall,mouth,park,heading,box,true))
+        {
+            if (!fullBay || candidate!=0) continue;
+            // The default centreline is sized for a corvette. A single, full-bay
+            // hull may need to sit higher or stop short of a rear bulkhead.
+            // Reserve the deepest approach that clears both swept directions.
+            const double length=FVector::Distance(mouth,park);
+            double best=0;
+            for (int32 n=0; n<=16 && best<1; ++n)
+            {
+                const double dz=((n+1)/2)*(n%2 ? 200. : -200.);
+                const FVector lift(0,0,dz);
+                const FVector start=mouth+lift;
+                FHitResult hit;
+                const bool blocked=Meshes[i]->SweepComponent(hit,start,park+lift,heading,box,true);
+                const double fraction=blocked ? hit.Time-100./length : 1.;
+                if (fraction<=best || fraction*length<half.X*2+200) continue;
+                const FVector end=FMath::Lerp(start,park+lift,fraction);
+                if (Meshes[i]->SweepComponent(hit,start,end,heading,box,true) ||
+                    Meshes[i]->SweepComponent(hit,end,start,heading,box,true)) continue;
+                best=fraction;
+                *alignment=FVector2D(best,dz);
+            }
+            if (best<=0) continue;
+        }
         offset=shift;return true;
     }
     return false;
@@ -281,6 +320,7 @@ bool AOVBasePresentation::DockVessel(int32 i,AOVShip* s)
     }
     s->BaseVesselId=o->Id;s->TrialStation=this;
     o->Facility=reservation.Facility;o->Berth=reservation.Berth;o->LateralCm=reservation.LateralCm;o->Phase=reservation.Phase;
+    o->BayAlignment=reservation.BayAlignment;
     FVector in,out;BayPath(i,in,out,o->LateralCm);
     double clearance=out.Z;
     for(const auto& mesh:Meshes)if(mesh)clearance=FMath::Max(clearance,mesh->Bounds.GetBox().Max.Z);
@@ -301,6 +341,7 @@ bool AOVBasePresentation::LaunchVessel(FGuid id)
 
 FVector AOVBasePresentation::ClipTravel(AOVShip& s,FVector from,FVector to,const FQuat& rotation) const
 {
+    if (bCampaignBase && IsHidden()) return to;
     if(from.Equals(to,.001))return to;
     const FVector half=OVCalibration::GetHullWorldHalfExtent(s.HullDefinitionId).ComponentMax(FVector(1));
     const auto shape=FCollisionShape::MakeBox(half);
@@ -483,10 +524,10 @@ void AOVBasePresentation::AdvanceOperations(float seconds)
     for(int n=0;n<Science.Num();){
         auto& j=Science[n];const int i=ModuleIndex(j.Lab);
         if(!IsModuleConnected(i)||Build.Modules()[i].Remaining>0){++n;continue;}
-        auto& budget=remaining.FindOrAdd(j.Lab,seconds);const float step=FMath::Min(budget,j.Time);
+        auto& budget=remaining.FindOrAdd(j.Lab,seconds*ProductionRate);const float step=FMath::Min(budget,j.Time);
         budget-=step;j.Time-=step;
         if(j.Time>0){++n;continue;}
-        Build.UnlockTestTechnology(Technology(j.Tech));Science.RemoveAt(n);
+        Build.UnlockTechnology(Technology(j.Tech),bCampaignBase);Science.RemoveAt(n);
     }
     auto* pc=Cast<AOVController>(GetWorld()->GetFirstPlayerController());if(!pc)return;
     StartWaitingOrders();
@@ -495,11 +536,26 @@ void AOVBasePresentation::AdvanceOperations(float seconds)
         if(!IsModuleConnected(i)||(o.RefitYard && !IsModuleConnected(ModuleIndex(o.RefitYard)))){o.Wait=TEXT("코어 연결 대기");continue;}
         o.ExitBlocker.Reset();
         o.Wait.Reset();
-        auto* s=o.Ship.Get();FVector in,out;BayPath(i,in,out,o.LateralCm);const auto dir=(out-in).GetSafeNormal();
+        auto* s=o.Ship.Get();FVector in,out;BayPath(i,in,out,o.LateralCm,o.BayAlignment);const auto dir=(out-in).GetSafeNormal();
         if(o.Phase==EOVBayPhase::Building){
-            o.Time=FMath::Max(0.f,o.Time-seconds);if(o.Time>0)continue;
-            auto result=GetWorld()->GetSubsystem<UOVDevelopmentSubsystem>()->SpawnTrialShips(o.Hull,0,1,in,0,0,0,false,false,true,true);
-            if(result.IsEmpty()){o.Wait=TEXT("베이 공간 대기");continue;}
+            o.Time=FMath::Max(0.f,o.Time-seconds*ProductionRate);if(o.Time>0)continue;
+            auto* factory=GetWorld()->GetSubsystem<UOVDevelopmentSubsystem>();
+            auto result=factory->SpawnTrialShips(o.Hull,0,1,in,0,0,0,false,false,true,true);
+            if(result.IsEmpty())
+            {
+                o.Wait=factory->LastMessage;
+                for (AOVShip* other:pc->Ships)
+                {
+                    if (!IsValid(other) || other->IsHidden() || !other->Systems->Layout) continue;
+                    const double radius=(other->Systems->Layout->LocalHalfExtent*other->GetActorScale3D()).Size()
+                        +OVCalibration::GetHullWorldHalfExtent(o.Hull).Size()+200;
+                    if (FVector::DistSquared(other->GetActorLocation(),in)>=radius*radius) continue;
+                    o.ExitBlocker=other;
+                    o.Wait=FString::Printf(TEXT("진수 위치 차단 · %s 이동 필요"),*other->ShipName);
+                    break;
+                }
+                continue;
+            }
             s=result[0];s->BaseVesselId=o.Id;s->TrialStation=this;s->bUnderBaseControl=true;
             s->SetActorHiddenInGame(true);s->SetActorEnableCollision(false);o.Ship=s;o.Phase=EOVBayPhase::Ready;continue;
         }
@@ -569,7 +625,20 @@ void AOVBasePresentation::AdvanceOperations(float seconds)
             s->SetActorHiddenInGame(false);s->SetActorLocationAndRotation(pos,dir.Rotation());
             o.Time=next;if(next>0)continue;
             s->SetActorHiddenInGame(!depart);s->SetActorEnableCollision(depart);s->bUnderBaseControl=!depart;
-            if(depart){o.Facility=0;o.Phase=EOVBayPhase::Field;s->StopMovement();pc->SelectShip(s);}
+            if(depart)
+            {
+                const bool fromYard = Yard(Build.Modules()[i].Type);
+                o.Facility=0;
+                o.Phase=EOVBayPhase::Field;
+                s->StopMovement();
+                if(!bCampaignBase)pc->SelectShip(s);
+                else if(fromYard)
+                {
+                    // Clear the launch lane so the next order can leave its bay.
+                    const double side = o.Hull == TEXT("vector") ? -1. : 1.;
+                    s->SetDestination(out+dir*12000+FVector::CrossProduct(dir,FVector::UpVector)*(side*8500));
+                }
+            }
             else o.Phase=EOVBayPhase::Berthed;
         }else if(o.Phase==EOVBayPhase::Repairing){
             const float rate=RepairRate(*s,Build.Modules()[i].Type);ServiceDamage(*s->Systems,seconds*rate);

@@ -342,7 +342,7 @@ void AOVBasePresentation::AdvanceConstruction(float seconds)
     if (std::none_of(items.begin(),items.end(),[](const auto& m){return m.Remaining>0;})) return;
     std::vector<bool> blocked(items.size());
     for (int32 i=1;i<Meshes.Num();++i) blocked[i]=ConstructionBlocker(i)!=nullptr;
-    Build.Advance(seconds,blocked);
+    Build.Advance(seconds*ProductionRate,blocked);
     UpdateConstructionVisuals();
 }
 
@@ -370,6 +370,18 @@ bool AOVBasePresentation::UpgradeModule(int32 index)
     return index>=0 && Build.StartUpgrade(index);
 }
 
+OVBase::Error AOVBasePresentation::ExpandYard(int32 index)
+{
+    if (!bCampaignBase || index < 0 || index >= ModuleCount()) return OVBase::Error::Upgrade;
+    if (InService(index)) return OVBase::Error::Busy;
+    auto pending = Build;
+    if (const auto result = pending.ExpandYard(index); result != OVBase::Error::None) return result;
+    if (BlockingShip(pending.Modules()[index],nullptr)) return OVBase::Error::Ship;
+    Build = std::move(pending);
+    RefreshMeshes();
+    return OVBase::Error::None;
+}
+
 bool AOVBasePresentation::PrepareTrialTechnology(int32 id)
 {
     return !Science.ContainsByPredicate([id](const auto& j){return j.Tech==id;}) && id>0 && id<static_cast<int32>(OVBase::Technology::Count) &&
@@ -394,7 +406,7 @@ bool AOVBasePresentation::IsModuleConnected(int32 index) const
 
 bool AOVBasePresentation::CancelConstruction(int32 index)
 {
-    if (index<0 || !Build.Cancel(index)) return false;
+    if (index<0 || (bCampaignBase && InService(index)) || !Build.Cancel(index)) return false;
     RefreshMeshes();
     return true;
 }
@@ -659,7 +671,7 @@ void AOVBasePresentation::SyncYardVisuals()
             slot->RegisterComponent();
         }
         FVector berth,exit;
-        BayPath(index,berth,exit,order.LateralCm);
+        BayPath(index,berth,exit,order.LateralCm,order.BayAlignment);
         const FRotator rotation=(berth-exit).Rotation();
         const auto bounds=slot->GetStaticMesh()->GetBounds();
         const double scale=OVCalibration::GetHullWorldHalfExtent(order.Hull).X/FMath::Max(1.,bounds.BoxExtent.X);

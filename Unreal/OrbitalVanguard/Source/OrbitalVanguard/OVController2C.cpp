@@ -52,6 +52,7 @@ void AOVController::LeavePlayScenario()
 
 void AOVController::ResetPlayScenarioSession(bool bRestoreLegacy)
 {
+ EndCampaign();
  ClearSelection();
  Action(TEXT("Cancel"));
  OrbitGesture={};
@@ -108,7 +109,7 @@ void AOVController::FrameEngagement()
  }
  if(!Bounds.IsValid)return;
  bFollow=false; CameraFocus=Bounds.GetCenter(); CameraYaw=-65; CameraPitch=-55;
- CameraDistance=FMath::Clamp(Bounds.GetExtent().Size()*2.15,CalibrationScenario>=0?20000.:4500.,CalibrationScenario>=0?OVCalibration::MaxZoom:16000.);
+ CameraDistance=FMath::Clamp(Bounds.GetExtent().Size()*2.15,CalibrationScenario>=0?20000.:4500.,Campaign?820000.:(CalibrationScenario>=0?OVCalibration::MaxZoom:16000.));
  UpdateCamera(); LastAction=TEXT("전체 교전 구도 · F로 선택 함선 추적");
 }
 

@@ -38,8 +38,10 @@ if ($VCRedistRoot) {
     $installer = Get-Item -LiteralPath (Join-Path $VCRedistRoot 'vc_redist.x64.exe')
     if ((Get-AuthenticodeSignature $installer.FullName).Status -ne 'Valid') { throw 'Invalid Microsoft runtime installer signature' }
     foreach ($bin in 'OrbitalVanguard/Binaries/Win64','Engine/Binaries/Win64') {
+        $binaryDirectory = Join-Path $windows $bin
+        if (!(Test-Path -LiteralPath $binaryDirectory -PathType Container)) { continue }
         foreach ($dll in Get-ChildItem -LiteralPath $crt[0].FullName -Filter '*.dll') {
-            $destination = Join-Path (Join-Path $windows $bin) $dll.Name
+            $destination = Join-Path $binaryDirectory $dll.Name
             Copy-Item -LiteralPath $dll.FullName -Destination $destination -Force
         }
     }

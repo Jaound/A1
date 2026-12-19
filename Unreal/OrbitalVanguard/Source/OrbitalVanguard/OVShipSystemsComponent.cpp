@@ -41,6 +41,8 @@ void UOVShipSystemsComponent::Initialize(UShipLayoutDataAsset* InLayout)
 
 void UOVShipSystemsComponent::ResetState()
 {
+    CaptureHullFloor = 0;
+    bSuppressPointDefense = false;
     Slots.Reset(); ArmorSections.Reset(); WeaponMountStates.Reset();
     InteriorObjectives.Reset(); InteriorDeveloperInputs.Reset(); RuntimeInteriorObjectives.Reset();
     bBridgeCaptured = bCapturedBridgeDestroyed = false; CaptureCount = 0;
@@ -296,6 +298,20 @@ void UOVShipSystemsComponent::ApplyWorldHit(FVector WorldPoint, FVector WorldNor
     if (Cause == EOVDamageCause::External)
     {
         Damage = AbsorbExternalDamage(Damage);
+        // Directed suppression in a boarding operation. Route a hit to exactly one live
+        // interceptor after shield absorption. Do not charge its damage to the hull too.
+        if (bSuppressPointDefense && bCombatAttack && Damage > 0 && IncomingFactionId != FactionId)
+        {
+            for (const auto& Def : Layout->WeaponMounts)
+            {
+                if (Def.Type != EOVWeaponType::Interception) continue;
+                auto* Mount = WeaponMountStates.FindByPredicate([&](const auto& M){return M.WeaponMountId == Def.WeaponId;});
+                if (!Mount || Mount->HP <= 0) continue;
+                LastWeaponMount = Mount->WeaponMountId;
+                Mount->HP = FMath::Max(0.f, Mount->HP - Damage);
+                return;
+            }
+        }
     }
     if (Damage <= 0) return;
     bool bDirectHull = false;
@@ -413,11 +429,14 @@ void UOVShipSystemsComponent::ProcessDamage(int32 SlotIndex, int32 ArmorIndex, f
                     * FMath::Max(0.f, Tuning.CrewDamageCoefficient);
                 Slot.Crew = FMath::Max(0.f, Slot.Crew - Loss);
             }
-            Slot.HP = FMath::Max(0.f, Slot.HP - Delivered);
+            const auto Facility = Layout->Slots[Hit.Slot].Facility;
+            const bool bCaptureCritical = CaptureHullFloor > 0 &&
+                (Facility == EOVFacilityType::Core || Facility == EOVFacilityType::Bridge);
+            Slot.HP = FMath::Max(bCaptureCritical ? FMath::Min(1.f, Slot.HP) : 0.f, Slot.HP - Delivered);
             if (Slot.HP <= 0) DestroyFacility(Hit.Slot, Hit.Cause, ExplosionQueue);
         }
         const float HullLoss = Hit.Direct ? Delivered : Delivered * FMath::Clamp(Tuning.FacilityHPToHull, 0.f, 1.f);
-        const float AppliedHull = FMath::Min(HullHP, HullLoss);
+        const float AppliedHull = FMath::Min(FMath::Max(0.f, HullHP - MaxHullHP * CaptureHullFloor), HullLoss);
         HullHP = FMath::Max(0.f, HullHP - AppliedHull); LastHullDamage += AppliedHull;
         if (HullHP <= 0) MarkWrecked();
         for (const int32 Explosive : ExplosionQueue)

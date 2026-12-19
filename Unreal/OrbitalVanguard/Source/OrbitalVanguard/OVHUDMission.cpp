@@ -22,10 +22,11 @@ void AOVHUD::DrawMission()
  const FLinearColor Ink(.8f,.9f,1),Accent(.2f,.9f,1),Warning(1,.8f,.25f);
  const float X=212,Y=76;
  AddHitBox(FVector2D(X,Y)*UIScale,FVector2D(302,226)*UIScale,TEXT("MissionBackground"),true,9);
- DrawRect(FLinearColor(.008f,.02f,.04f,.94f),X,Y,302,226);
+ DrawPanelFrame(X,Y,302,226,FLinearColor(.008f,.020f,.038f,.98f),Accent,true,true,true);
+ DrawRect(FLinearColor(.018f,.046f,.078f,.98f),X+1,Y+2,300,30);
  const TCHAR* Phases[]={TEXT("적 쉴드 돌파"),TEXT("강습 투입 가능"),TEXT("강습 인원 이동 중"),TEXT("선내 목표를 지시하세요"),TEXT("생존 인원 회수 중"),TEXT("작전 종료")};
- DrawText(Phases[FMath::Clamp(int32(Mission->Phase),0,5)],Accent,X+12,Y+10,OVTypography::Font(EOVTextRole::Body));
- for(int32 I=0;I<6;++I)DrawRect(I<=int32(Mission->Phase)?Accent:FLinearColor(.07f,.13f,.2f),X+12+I*46,Y+38,40,3);
+ DrawText(Phases[FMath::Clamp(int32(Mission->Phase),0,5)],Accent,X+12,Y+8,OVTypography::Font(EOVTextRole::Heading));
+ for(int32 I=0;I<6;++I)DrawRect(I<int32(Mission->Phase)?FLinearColor(.16f,.86f,.72f):I==int32(Mission->Phase)?Accent:FLinearColor(.07f,.14f,.22f),X+12+I*46,Y+39,40,3.5f);
  auto Pair=[&](FName A,const TCHAR* AL,FName B,const TCHAR* BL,float Row)
  {Button(A,AL,X+12,Y+Row,134);Button(B,BL,X+154,Y+Row,134);};
  if(Mission->Mode==EOVMissionMode::Attack) {

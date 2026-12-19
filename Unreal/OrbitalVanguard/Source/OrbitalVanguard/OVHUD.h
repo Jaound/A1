@@ -151,10 +151,20 @@ public:
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="UI") bool bStarMapOpen=false;
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="UI") FName SelectedStarSystemId=TEXT("home_vanguard");
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="UI") int32 SelectedAircraftId=0;
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="UI") FVector2D WindowPosition=FVector2D(840,76);
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="UI") FVector2D WindowSize=FVector2D(424,550);
+ UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="UI") FVector2D WindowPosition=FVector2D(840,66);
+ UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="UI") FVector2D WindowSize=FVector2D(424,444);
  bool IsOverStarMapPanel(float X,float Y) const;
 private:
+ friend struct FOVCampaignBase;
+ friend struct FOVCampaignCombat;
+ void DrawCampaignOrders();
+ bool HandleCampaignAction(FName Name);
+ UPROPERTY(Transient) TObjectPtr<UTexture2D> CampaignPortraits;
+ // Shared sci-fi Canvas primitives (frame, brackets, gauges, hover tracking).
+ FVector2D HoverCanvasPos=FVector2D(-9999.f,-9999.f);
+ void DrawPanelFrame(float X,float Y,float W,float H,FLinearColor Fill,FLinearColor AccentColor,bool bTopAccent=true,bool bCorners=true,bool bShadow=true);
+ void DrawProgressBar(float X,float Y,float W,float H,float Ratio,FLinearColor FillColor,FLinearColor BgColor=FLinearColor(.045f,.085f,.135f,.95f));
+ float DetailsPreviewHeight() const { return FMath::Clamp(float(WindowSize.Y)*.44f,176.f,FMath::Max(176.f,float(WindowSize.Y)-216.f)); }
  // Rasterize Canvas labels at the display size while preserving logical HUD coordinates.
  FString FitLabel(UFont* Font,const FString& Text,float MaxWidth) const;
  void DrawNumberRight(const FString& Number,FLinearColor Color,float Right,float Top,float Scale=1.f);
@@ -282,7 +292,6 @@ private:
  int32 BaseWindowAt(FVector2D Point) const;
  void OpenBaseWindow(int32 Index);
  void DrawBaseWindow(int32 Index, int32 Priority);
- void DrawPanelFrame(float X,float Y,float W,float H,FLinearColor Fill,FLinearColor AccentColor,bool bTopAccent=true,bool bCorners=true,bool bShadow=true);
  void DrawDockPrompt();
  void DrawShipCommandGrid(float X,float Y,float Width);
  void RefreshDockPlan();

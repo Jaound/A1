@@ -25,15 +25,11 @@
 #include "Engine/Font.h"
 #include "CanvasTypes.h"
 namespace {
-const FLinearColor Ink(.75f,.86f,.94f),Accent(.18f,.85f,1),Panel(.008f,.018f,.035f,.96f);
-FLinearColor Health(float R) { return R<=0?FLinearColor(.2f,.23f,.26f):R<.3f?FLinearColor(.85f,.15f,.1f):R<.7f?FLinearColor(.9f,.65f,.1f):FLinearColor(.15f,.65f,.4f); }
+const FLinearColor Ink(.82f,.90f,.97f),Accent(.14f,.82f,.98f),Panel(.010f,.022f,.044f,.985f),OpaquePanel(.010f,.022f,.044f,1.0f);
+FLinearColor Health(float R) { return R<=0?FLinearColor(.24f,.27f,.32f):R<.3f?FLinearColor(.92f,.22f,.18f):R<.7f?FLinearColor(.95f,.68f,.14f):FLinearColor(.18f,.82f,.52f); }
 FString Facility(EOVFacilityType T) {
  const TCHAR* Labels[]={TEXT("빈 공간"),TEXT("코어"),TEXT("함교"),TEXT("생명유지"),TEXT("엔진"),TEXT("무기제어실"),TEXT("탄약고"),TEXT("축전실"),TEXT("미사일 적재실"),TEXT("쉴드 제어실"),TEXT("레이더"),TEXT("요격 제어실"),TEXT("포드 발사실"),TEXT("격납고"),TEXT("함재기 관제실"),TEXT("자원 저장소"),TEXT("보안 시설")};
  return Labels[FMath::Clamp(static_cast<int32>(T),0,16)]; }
-}
-UOVBattleNotices* AOVHUD::GetBattleNoticeFeed() const
-{
- return GetWorld()?GetWorld()->GetSubsystem<UOVBattleNotices>():nullptr;
 }
 void AOVHUD::DrawPanelFrame(float X,float Y,float W,float H,FLinearColor Fill,FLinearColor AccentColor,bool bTopAccent,bool bCorners,bool bShadow)
 {
@@ -60,6 +56,25 @@ void AOVHUD::DrawPanelFrame(float X,float Y,float W,float H,FLinearColor Fill,FL
   DrawLine(X,Y+H,X+C,Y+H,Tick,2.f); DrawLine(X,Y+H-C,X,Y+H,Tick,2.f);
   DrawLine(X+W-C,Y+H,X+W,Y+H,Tick,2.f); DrawLine(X+W,Y+H-C,X+W,Y+H,Tick,2.f);
  }
+}
+void AOVHUD::DrawProgressBar(float X,float Y,float W,float H,float Ratio,FLinearColor FillColor,FLinearColor BgColor)
+{
+ if(W<=0.f||H<=0.f)return;
+ const float Clamped=FMath::Clamp(Ratio,0.f,1.f);
+ DrawRect(BgColor,X,Y,W,H);
+ const float FillW=W*Clamped;
+ if(FillW>0.5f)
+ {
+  DrawRect(FillColor,X,Y,FillW,H);
+  if(H>=4.f) DrawRect(FLinearColor(1.f,1.f,1.f,.22f),X,Y,FillW,1.f);
+ }
+ const FLinearColor Rim(.18f,.32f,.44f,.55f);
+ DrawLine(X,Y,X+W,Y,Rim,1.f);
+ DrawLine(X,Y+H,X+W,Y+H,Rim,1.f);
+}
+UOVBattleNotices* AOVHUD::GetBattleNoticeFeed() const
+{
+ return GetWorld()?GetWorld()->GetSubsystem<UOVBattleNotices>():nullptr;
 }
 void AOVHUD::DrawText(const FString& Text, FLinearColor Color, float X, float Y, UFont* Font, float Scale)
 {
@@ -115,9 +130,27 @@ void AOVHUD::Button(FName N,const FString& L,float X,float Y,float W,bool Active
 {
  ActionCenters.Add(N,FVector2D(X+W*.5f,Y+13.5f));
  if(bTrackPracticeButtons)PracticeButtonWidths.Add(N,W);
- DrawRect(Active?FLinearColor(.03f,.4f,.55f,.95f):FLinearColor(.04f,.08f,.13f,.98f),X,Y,W,27);
+ const bool bHovered=HoverCanvasPos.X>=X && HoverCanvasPos.X<=X+W && HoverCanvasPos.Y>=Y && HoverCanvasPos.Y<=Y+27.f;
+ const FLinearColor Fill=Active
+  ? (bHovered ? FLinearColor(.06f,.44f,.60f,.98f) : FLinearColor(.04f,.34f,.48f,.98f))
+  : (bHovered ? FLinearColor(.065f,.145f,.225f,.98f) : FLinearColor(.024f,.055f,.095f,.98f));
+ const FLinearColor Border=Active
+  ? FLinearColor(.22f,.88f,1.f,.95f)
+  : (bHovered ? FLinearColor(.18f,.74f,.92f,.92f) : FLinearColor(.14f,.27f,.38f,.85f));
+ DrawRect(Fill,X,Y,W,27.f);
+ // Subtle top highlight and crisp border
+ DrawLine(X,Y,X+W,Y,Border,1.f);
+ DrawLine(X,Y+27.f,X+W,Y+27.f,Border,1.f);
+ DrawLine(X,Y,X,Y+27.f,Border,1.f);
+ DrawLine(X+W,Y,X+W,Y+27.f,Border,1.f);
+ if(Active || bHovered)
+ {
+  DrawRect(Active ? Accent : FLinearColor(.16f,.76f,.94f,.85f),X+1.f,Y+1.f,2.5f,25.f);
+  DrawRect(FLinearColor(1.f,1.f,1.f,.08f),X+1.f,Y+1.f,W-2.f,1.f);
+ }
  UFont* LabelFont=OVTypography::Font(TextRole);
- DrawText(FitLabel(LabelFont,L,W-12),Tint!=FLinearColor::Transparent?Tint:(Active?FLinearColor::White:Ink),X+6,Y+5,LabelFont);
+ const FLinearColor TextCol=Tint!=FLinearColor::Transparent?Tint:(Active||bHovered?FLinearColor::White:Ink);
+ DrawText(FitLabel(LabelFont,L,FMath::Max(8.f,W-14.f)),TextCol,X+7.f,Y+5.f,LabelFont);
  AddHitBox(FVector2D(X,Y)*UIScale,FVector2D(W,27)*UIScale,N,true,HitPriority!=INDEX_NONE?HitPriority:bDrawingOperationsModal?280:(N.ToString().StartsWith(TEXT("OpsReady_"))||N.ToString().StartsWith(TEXT("OpsCancel_")))?230:(bDrawingStarMap || (bStarMapOpen && (N==TEXT("StarMapToggle") || N==TEXT("TitleScreen") || N==TEXT("OpenTutorialGuide"))))?310:bDrawingPractice?220:bDrawingInterior?210:bDrawingDetails?110:10);
 }
 FName AOVHUD::GetHitActionAtCanvasPoint(FVector2D Point) const
@@ -144,9 +177,9 @@ bool AOVHUD::IsOverPanel(float X,float Y) const
  const auto* PC=Cast<AOVController>(PlayerOwner); if(!PC) return false;
  const FVector2D P(X/UIScale,Y/UIScale);
  const FString HitAction=GetHitActionAtCanvasPoint(P).ToString();
- if(HitAction.StartsWith(TEXT("Practice")))return true;
+ if(HitAction.StartsWith(TEXT("Practice")) || HitAction.StartsWith(TEXT("Solar")))return true;
  if(HitAction.StartsWith(TEXT("FacilityAlert_"))||HitAction.StartsWith(TEXT("OpsReady_"))||HitAction.StartsWith(TEXT("OpsCancel_"))||HitAction.StartsWith(TEXT("OpsCrewBG_")))return true;
- if (const auto* Play = PC->GetPlayScenario(); Play && Play->GetActiveDefinition() && Play->PracticeChapter==INDEX_NONE && !bSceneMenuOpen &&
+ if (const auto* Play = PC->GetPlayScenario(); !PC->Campaign && Play && Play->GetActiveDefinition() && Play->PracticeChapter==INDEX_NONE && !bSceneMenuOpen &&
      P.X >= 0 && P.X <= (Play->ActiveId==TEXT("Sandbox")?426:508) && P.Y >= 63 && P.Y <= 63+Play->MissionPanelHeight()) return true;
 
 
@@ -177,7 +210,7 @@ bool AOVHUD::IsOverOrbitPreview(FVector2D Cursor) const
 {
  const FVector2D P=Cursor/UIScale-WindowPosition;
  if(IsOverInteriorPanel(Cursor.X,Cursor.Y)) return false;
- return !bStarMapOpen && !bTitleScreenOpen && HasOrbitPreview() && P.X>=10 && P.X<=WindowSize.X-10 && P.Y>=72 && P.Y<=72+WindowSize.Y*.5;
+ return !bStarMapOpen && !bTitleScreenOpen && HasOrbitPreview() && P.X>=10 && P.X<=WindowSize.X-10 && P.Y>=72 && P.Y<=72+DetailsPreviewHeight();
 }
 
 void AOVHUD::OrbitPreview(FVector2D Delta)
@@ -293,6 +326,7 @@ bool AOVHUD::HandlePointer(float X,float Y,bool Pressed,bool Down,float Wheel,bo
 }
 void AOVHUD::NotifyHitBoxClick(FName N)
 {
+ if (HandleCampaignAction(N)) return;
  if (PracticeAction(N)) return;
  if (HandleBaseAction(N)) return;
  if(PickingShip())return;
@@ -569,39 +603,46 @@ void AOVHUD::DrawExternal(float X,float Y,float W)
  auto* PC=Cast<AOVController>(PlayerOwner); if(!PC||!PC->Selected)return;
  if(PreviewSubject!=PC->Selected.Get()) { PreviewSubject=PC->Selected.Get(); PreviewRotation=UOVShipPreview::DefaultHullView(); PreviewZoom=1; }
  if(!ShipPreview)ShipPreview=NewObject<UOVShipPreview>(this);
- ShipPreview->Update(PC->Selected,PreviewRotation,PreviewZoom,W/(WindowSize.Y*.5f),INDEX_NONE,FMath::CeilToInt(W*UIScale));
- DrawRect(FLinearColor(.009f,.02f,.035f),X,Y,W,WindowSize.Y*.5f);
- if(auto* Texture=ShipPreview->GetTexture())DrawTexture(Texture,X,Y,W,WindowSize.Y*.5f,0,0,1,1,FLinearColor::White,BLEND_Opaque);
+ const float PreviewH=DetailsPreviewHeight();
+ ShipPreview->Update(PC->Selected,PreviewRotation,PreviewZoom,W/FMath::Max(1.f,PreviewH),INDEX_NONE,FMath::CeilToInt(W*UIScale));
+ DrawRect(FLinearColor(.012f,.028f,.052f,1.f),X,Y,W,PreviewH);
+ if(auto* Texture=ShipPreview->GetTexture())DrawTexture(Texture,X,Y,W,PreviewH,0,0,1,1,FLinearColor::White,BLEND_Opaque);
+ DrawLine(X,Y,X+W,Y,FLinearColor(.16f,.34f,.48f,.85f),1.f);
+ DrawLine(X,Y+PreviewH,X+W,Y+PreviewH,FLinearColor(.16f,.34f,.48f,.85f),1.f);
+ DrawLine(X,Y,X,Y+PreviewH,FLinearColor(.16f,.34f,.48f,.85f),1.f);
+ DrawLine(X+W,Y,X+W,Y+PreviewH,FLinearColor(.16f,.34f,.48f,.85f),1.f);
  const auto* Systems=PC->Selected->Systems.Get(); const auto* Layout=Systems->Layout.Get();
  for(int32 I=0;I<Layout->WeaponMounts.Num();++I)
  {
   const FVector2D UV=ShipPreview->Project(Layout->WeaponMounts[I].LocalPosition);
-  if(UV.X<.03||UV.X>.97||UV.Y<.04||UV.Y>.9)continue;
-  const FVector2D P(X+UV.X*W,Y+UV.Y*WindowSize.Y*.5f);
+  if(UV.X<.03||UV.X>.97||UV.Y<.04||UV.Y>.88)continue;
+  const FVector2D P(X+UV.X*W,Y+UV.Y*PreviewH);
   const bool Selected=I==PC->SelectedWeapon;
   const FLinearColor Color=Selected?Accent:Health(Systems->WeaponMountStates[I].HP/Layout->WeaponMounts[I].MaxHP);
-  DrawLine(P.X-9,P.Y-9,P.X+9,P.Y-9,Color,Selected?2:1);
-  DrawLine(P.X-9,P.Y-9,P.X-9,P.Y+9,Color,Selected?2:1);
-  DrawLine(P.X+9,P.Y-9,P.X+9,P.Y+9,Color,Selected?2:1);
+  const float R=Selected?10.f:8.f;
+  const float Thick=Selected?2.2f:1.3f;
+  DrawLine(P.X-R,P.Y-R,P.X+R,P.Y-R,Color,Thick);
+  DrawLine(P.X-R,P.Y-R,P.X-R,P.Y+R,Color,Thick);
+  DrawLine(P.X+R,P.Y-R,P.X+R,P.Y+R,Color,Thick);
+  if(Selected) DrawLine(P.X-R,P.Y+R,P.X+R,P.Y+R,Color,Thick);
   const FName Action(*FString::Printf(TEXT("Weapon_%d"),I));
   AddHitBox((P-FVector2D(11,11))*UIScale,FVector2D(22,22)*UIScale,Action,true,130);
   ActionCenters.Add(Action,P);
  }
  if(!PC->Selected->IsHidden()&&!Systems->bWrecked&&(!PC->Combat||!PC->Combat->IsDeparted(PC->Selected))&&Layout->WeaponMounts.IsValidIndex(PC->SelectedWeapon)) {
   if(!WeaponPreview)WeaponPreview=NewObject<UOVShipPreview>(this);
-  const float PW=FMath::Min(150.f,W*.4f),PH=88.f,PX=X+W-PW-5,PY=Y+5;
+  const float PW=FMath::Min(148.f,W*.38f),PH=84.f,PX=X+W-PW-6,PY=Y+6;
   WeaponPreview->Update(PC->Selected,FRotator(-25,35,0),1.f,PW/PH,PC->SelectedWeapon,FMath::CeilToInt(PW*UIScale));
-  DrawRect(FLinearColor(.009f,.02f,.035f),PX,PY,PW,PH);
-  if(auto* Texture=WeaponPreview->GetTexture())DrawTexture(Texture,PX,PY,PW,PH,0,0,1,1,FLinearColor::White,BLEND_Opaque);
-  DrawText(TEXT("선택 무장 · 실시간"),Ink,PX+4,PY+4,OVTypography::Font(EOVTextRole::Body));
+  DrawPanelFrame(PX,PY,PW,PH,FLinearColor(.010f,.024f,.046f,.98f),Accent,false,true,true);
+  if(auto* Texture=WeaponPreview->GetTexture())DrawTexture(Texture,PX+1,PY+1,PW-2,PH-2,0,0,1,1,FLinearColor::White,BLEND_Opaque);
+  DrawRect(FLinearColor(.008f,.018f,.034f,.78f),PX+1,PY+1,PW-2,18);
+  DrawText(TEXT("선택 무장 · 실시간"),Accent,PX+5,PY+2,OVTypography::Font(EOVTextRole::Body),.85f);
   const float Ratio=GetSelectedWeaponHealthRatio();
-  if(Ratio>=0) {
-   DrawRect(FLinearColor(.08f,.1f,.12f),PX+5,PY+PH-8,PW-10,4);
-   DrawRect(Health(Ratio),PX+5,PY+PH-8,(PW-10)*Ratio,4);
-  }
+  if(Ratio>=0) DrawProgressBar(PX+5,PY+PH-8,PW-10,4,Ratio,Health(Ratio));
   AddHitBox(FVector2D(PX,PY)*UIScale,FVector2D(PW,PH)*UIScale,TEXT("WeaponPreviewBackground"),true,140);
  }
- DrawText(TEXT("중클릭 회전 · 휠 확대 · 무장 선택"),Ink,X+8,Y+WindowSize.Y*.5f-18,OVTypography::Font(EOVTextRole::Body));
+ DrawRect(FLinearColor(.006f,.016f,.032f,.76f),X+1,Y+PreviewH-20,W-2,19);
+ DrawText(TEXT("중클릭 회전 · 휠 확대 · 무장 선택"),FLinearColor(.68f,.80f,.90f),X+8,Y+PreviewH-18,OVTypography::Font(EOVTextRole::Body),.92f);
 }
 FString AOVHUD::GetSelectedWeaponSummary() const
 {
@@ -673,9 +714,10 @@ void AOVHUD::DrawFacilityAlerts()
    if(++Count>2)continue;
    const auto& D=Ship->Systems->Layout->Slots[I];
    const FString Label=FString::Printf(TEXT("시설 파괴   %s   ·   %d층 %s   ›"),*Ship->ShipName,D.DeckId,*Facility(D.Facility));
-   const float Y=Bottom-Count*29;
-   Button(FName(*FString::Printf(TEXT("FacilityAlert_%d_%d"),ShipId,I)),Label,10,Y,385);
-   DrawRect(FLinearColor(1,.32f,.08f),10,Y,4,27);
+   const float Y=Bottom-Count*30;
+   DrawPanelFrame(10,Y,390,27,FLinearColor(.08f,.022f,.018f,.98f),FLinearColor(1,.36f,.12f),false,false,true);
+   Button(FName(*FString::Printf(TEXT("FacilityAlert_%d_%d"),ShipId,I)),Label,14,Y,386);
+   DrawRect(FLinearColor(1,.34f,.10f),10,Y,4,27);
   }
  }
  if(Count>2)DrawText(FString::Printf(TEXT("미확인 %d건"),Count),Ink,400,Bottom-50,OVTypography::Font(EOVTextRole::Numeric));
@@ -705,28 +747,37 @@ bool AOVHUD::ConfirmFacilityAlert(FName Action)
 void AOVHUD::DrawDetails()
 {
  auto* PC=Cast<AOVController>(PlayerOwner);if(!PC->Selected||!bDetailsOpen)return;
- if(!bDetailsPositioned){WindowPosition.X=ViewportPixels.X/UIScale-WindowSize.X-16;bDetailsPositioned=true;}
+ if(!bDetailsPositioned){
+  const float LogicalH=ViewportPixels.Y/UIScale;
+  const float IdealH=FMath::Clamp(LogicalH-296.f,420.f,468.f);
+  WindowSize.Y=FMath::Min(WindowSize.Y,IdealH);
+  WindowPosition.X=ViewportPixels.X/UIScale-WindowSize.X-14.f;
+  WindowPosition.Y=64.f;
+  bDetailsPositioned=true;
+ }
  WindowSize.X=FMath::Min(WindowSize.X,ViewportPixels.X/UIScale);
  WindowSize.Y=FMath::Clamp(WindowSize.Y,420.0,FMath::Max(420.0,ViewportPixels.Y/UIScale-68));
  WindowPosition.X=FMath::Clamp(WindowPosition.X,0.0,FMath::Max(0.0,ViewportPixels.X/UIScale-WindowSize.X-12));
- WindowPosition.Y=FMath::Clamp(WindowPosition.Y,68.0,FMath::Max(68.0,ViewportPixels.Y/UIScale-WindowSize.Y));
+ WindowPosition.Y=FMath::Clamp(WindowPosition.Y,62.0,FMath::Max(62.0,ViewportPixels.Y/UIScale-WindowSize.Y));
  const auto* S=PC->Selected->Systems.Get();const auto* L=S->Layout.Get();if(!L)return;
  if(DetailsPageShip!=PC->Selected||DetailsPageDeck!=PC->ViewedDeck){DetailsPageShip=PC->Selected;DetailsPageDeck=PC->ViewedDeck;DetailsSlotPage=0;}
  TGuardValue<bool> DetailLayer(bDrawingDetails,true);
  const float X=WindowPosition.X,Y=WindowPosition.Y,W=WindowSize.X;
  // The foreground window consumes blank-area clicks too, including over fire buttons.
  AddHitBox(WindowPosition*UIScale,FVector2D(W,bMinimized?32:WindowSize.Y)*UIScale,TEXT("WindowBackground"),true,100);
- DrawRect(Panel,X,Y,W,bMinimized?32:WindowSize.Y);
+ DrawPanelFrame(X,Y,W,bMinimized?32:WindowSize.Y,OpaquePanel,ShipNameColor(PC->Selected),true,true,true);
+ DrawRect(FLinearColor(.018f,.042f,.075f,1.f),X+1,Y+2,W-2,30);
+ DrawLine(X+1,Y+32,X+W-1,Y+32,FLinearColor(.14f,.29f,.42f,.85f),1.f);
  const int32 TitleLimit=FMath::Clamp(FMath::FloorToInt((W-150)/12.f),4,24);
  const FString FullTitle=ShipDisplayName(PC->Selected);
  const FString ShortTitle=FullTitle.Len()>TitleLimit?FullTitle.Left(TitleLimit-1)+TEXT("…"):FullTitle;
- DrawText(ShortTitle,ShipNameColor(PC->Selected),X+10,Y+8,OVTypography::Font(EOVTextRole::Heading));
+ DrawText(ShortTitle,ShipNameColor(PC->Selected),X+12,Y+7,OVTypography::Font(EOVTextRole::Heading));
  AddHitBox(FVector2D(X+10,Y+2)*UIScale,FVector2D(W-150,28)*UIScale,TEXT("DetailsTitle"),true,110);
- Button(TEXT("WindowMin"),bMinimized?TEXT("+"):TEXT("_"),X+W-90,Y+2,26);Button(TEXT("WindowMax"),TEXT("[]"),X+W-60,Y+2,26);Button(TEXT("WindowClose"),TEXT("X"),X+W-30,Y+2,26);
+ Button(TEXT("WindowMin"),bMinimized?TEXT("+"):TEXT("_"),X+W-90,Y+3,26);Button(TEXT("WindowMax"),TEXT("[]"),X+W-60,Y+3,26);Button(TEXT("WindowClose"),TEXT("X"),X+W-30,Y+3,26);
  if(bMinimized)return;
  Button(TEXT("External"),TEXT("외부 / 무장"),X+10,Y+38,100,PC->ViewedDeck==0&&!bHangarView);
  Button(TEXT("HangarView"),TEXT("격납고"),X+116,Y+38,74,bHangarView);
- Button(TEXT("WindowPin"),TEXT("핀"),X+W-128,Y+2,30,PinnedShips.Contains(PC->Selected));
+ Button(TEXT("WindowPin"),TEXT("핀"),X+W-128,Y+3,30,PinnedShips.Contains(PC->Selected));
  const bool Reveal=PC->Selected->bFriendly||PC->bDeveloperMode;
  if(!Reveal && PC->Selected->LastSurveyAt>=0){
   const auto& Survey=PC->Selected->Survey;
@@ -835,44 +886,45 @@ void AOVHUD::DrawDetails()
    Button(TEXT("DetailsPageNext"),TEXT("다음"),X+135,Y+246,60);
   }
  }
- const float InfoY=Y+(bHangarView&&bAircraftGrid?55.f:0.f)+(!bHangarView&&PC->ViewedDeck==0 ? WindowSize.Y*.5f-192.f : 0.f);
+ const float InfoY=(!bHangarView&&PC->ViewedDeck==0)
+  ? (Y+72.f+DetailsPreviewHeight()-269.f)
+  : (Y+(bHangarView&&bAircraftGrid?55.f:0.f));
  const float gaugeWidth=(W-32)*.5f;
  auto gauge=[&](const TCHAR* label,float current,float maxValue,float left,FLinearColor color){
   const FString value=FString::Printf(TEXT("%s  %s / %s"),label,*OVTypography::Integer(FMath::RoundToInt(current)),*OVTypography::Integer(FMath::RoundToInt(maxValue)));
   const auto font=OVTypography::Font(EOVTextRole::Numeric);
   DrawText(FitLabel(font,value,gaugeWidth),Ink,left,InfoY+277,font);
-  DrawRect(FLinearColor(.1f,.16f,.22f),left,InfoY+295,gaugeWidth,4);
-  DrawRect(color,left,InfoY+295,gaugeWidth*FMath::Clamp(current/FMath::Max(1.f,maxValue),0.f,1.f),4);
+  DrawProgressBar(left,InfoY+295,gaugeWidth,5,current/FMath::Max(1.f,maxValue),color);
  };
  gauge(TEXT("선체"),S->HullHP,S->MaxHullHP,X+10,Accent);
- gauge(S->bShieldActive?TEXT("쉴드"):TEXT("쉴드 정지"),S->Shield,S->MaxShield,X+22+gaugeWidth,FLinearColor(.3f,.48f,1));
+ gauge(S->bShieldActive?TEXT("쉴드"):TEXT("쉴드 정지"),S->Shield,S->MaxShield,X+22+gaugeWidth,FLinearColor(.3f,.54f,1));
  if(S->ArmorSections.IsValidIndex(PC->SelectedArmor)) {
   const auto& A=S->ArmorSections[PC->SelectedArmor];
-  DrawText(FString::Printf(TEXT("장갑 %s %.0f/%.0f"),*(PC->bDeveloperMode?A.ArmorSectionId.ToString():FString(TEXT("선택 구역"))),A.HP,L->ArmorSections[PC->SelectedArmor].MaxArmor),Accent,X+10,InfoY+301,OVTypography::Font(EOVTextRole::Numeric));
+  DrawText(FString::Printf(TEXT("장갑 %s %.0f/%.0f"),*(PC->bDeveloperMode?A.ArmorSectionId.ToString():FString(TEXT("선택 구역"))),A.HP,L->ArmorSections[PC->SelectedArmor].MaxArmor),Accent,X+10,InfoY+304,OVTypography::Font(EOVTextRole::Numeric));
  }
  if(!bHangarView&&PC->ViewedDeck==0&&S->WeaponMountStates.IsValidIndex(PC->SelectedWeapon)) {
   TArray<FString> Lines;GetSelectedWeaponSummary().ParseIntoArrayLines(Lines);
   for(int32 I=0;I<FMath::Min(2,Lines.Num());++I) {
    float TextWidth=0,TextHeight=0;GetTextSize(Lines[I],TextWidth,TextHeight,OVTypography::Font(EOVTextRole::Body));
    const float TextScale=FMath::Min(1.f,(W-20)/FMath::Max(1.f,TextWidth));
-   DrawText(Lines[I],Ink,X+10,InfoY+322+I*19,OVTypography::Font(EOVTextRole::Body),TextScale);
+   DrawText(Lines[I],Ink,X+10,InfoY+324+I*19,OVTypography::Font(EOVTextRole::Body),TextScale);
   }
  }else if(Reveal&&L->Slots.IsValidIndex(PC->SelectedSlot)) {
   const auto& F=S->Slots[PC->SelectedSlot];const auto& D=L->Slots[PC->SelectedSlot];
   if(F.HP<=0 && D.Facility!=EOVFacilityType::None)
    DrawText(FString::Printf(TEXT("시설 파괴   ·   복구 %.0f%%   ·   수리반 %.0f명"),100*F.RebuildHP/FMath::Max(1.f,D.MaxFacilityHP),F.RepairCrew),
             FLinearColor(1,.57f,.22f),X+10,InfoY+387,OVTypography::Font(EOVTextRole::Body));
-  DrawText(FString::Printf(TEXT("%s %s 내구 %.0f/%.0f 인원 %.0f/%.0f"),*(PC->bDeveloperMode?F.SlotId.ToString():FString(TEXT("시설"))),*Facility(D.Facility),F.HP,D.MaxFacilityHP,F.Crew,D.RequiredCrew),Ink,X+10,InfoY+322,OVTypography::Font(EOVTextRole::Numeric));
-  if(PC->bDeveloperMode)DrawText(S->GetSlotStatus(F.SlotId).Left(45),Accent,X+10,InfoY+341,OVTypography::Font(EOVTextRole::Body));
-  else Button(TEXT("DetailsInteriorToggle"),TEXT("선내 작전 열기"),X+10,InfoY+390,150);
+  DrawText(FString::Printf(TEXT("%s %s 내구 %.0f/%.0f 인원 %.0f/%.0f"),*(PC->bDeveloperMode?F.SlotId.ToString():FString(TEXT("시설"))),*Facility(D.Facility),F.HP,D.MaxFacilityHP,F.Crew,D.RequiredCrew),Ink,X+10,InfoY+324,OVTypography::Font(EOVTextRole::Numeric));
+  if(PC->bDeveloperMode)DrawText(S->GetSlotStatus(F.SlotId).Left(45),Accent,X+10,InfoY+343,OVTypography::Font(EOVTextRole::Body));
+  else Button(TEXT("DetailsInteriorToggle"),TEXT("선내 작전 열기"),X+10,InfoY+388,150);
  }
  if(PC->Selected->bFTLCharging && PC->GetPlayScenario()){
   const float Frac=PC->GetPlayScenario()->ChargeFraction(PC->Selected);
-  DrawRect(FLinearColor(.12f,.12f,.18f),X+12,InfoY+383,W-24,12);
-  DrawRect(Accent,X+12,InfoY+383,(W-24)*Frac,12);DrawText(TEXT("도약 충전"),Ink,X+16,InfoY+397,OVTypography::Font(EOVTextRole::Body));
+  DrawProgressBar(X+12,InfoY+385,W-24,10,Frac,FLinearColor(.56f,.40f,1.f));
+  DrawText(TEXT("도약 충전 중"),Ink,X+16,InfoY+398,OVTypography::Font(EOVTextRole::Body));
  }
- if(Reveal)DrawText(FString::Printf(TEXT("엔진 %.0f%% 쉴드 %.0f%% 레이더 %.0f%%"),100*S->GetEfficiency(EOVFacilityType::Engine),100*S->GetEfficiency(EOVFacilityType::ShieldControl),100*S->GetEfficiency(EOVFacilityType::Radar)),Ink,X+10,InfoY+362,OVTypography::Font(EOVTextRole::Numeric));
- else DrawText(TEXT("적 내부 정보 숨김 · 관측된 외장만 표시"),Ink,X+10,InfoY+362,OVTypography::Font(EOVTextRole::Body));
+ if(Reveal)DrawText(FString::Printf(TEXT("엔진 %.0f%%  ·  쉴드 %.0f%%  ·  레이더 %.0f%%"),100*S->GetEfficiency(EOVFacilityType::Engine),100*S->GetEfficiency(EOVFacilityType::ShieldControl),100*S->GetEfficiency(EOVFacilityType::Radar)),Ink,X+10,InfoY+364,OVTypography::Font(EOVTextRole::Numeric));
+ else DrawText(TEXT("적 내부 정보 숨김 · 관측된 외장만 표시"),FLinearColor(.62f,.72f,.82f),X+10,InfoY+364,OVTypography::Font(EOVTextRole::Body));
  if(PC->bDeveloperMode) {
   DrawText(TEXT("DEV ONLY: direct tools, not supply repair"),FLinearColor::Yellow,X+10,InfoY+384,OVTypography::Font(EOVTextRole::Body));
   const FName Names[]={TEXT("TestHit"),TEXT("ArmorZero"),TEXT("RepairArmor"),TEXT("Reset"),TEXT("DestroyExt"),TEXT("Sabotage"),TEXT("RepairSlot"),TEXT("Occupy"),TEXT("CrewDown"),TEXT("CrewUp"),TEXT("WeaponHit"),TEXT("RepairWeapon")};
@@ -924,28 +976,39 @@ void AOVHUD::DrawHUD()
  const float BaseDrawScale=FMath::Max(.25f,FMath::Min(Canvas->SizeX/1280.f,Canvas->SizeY/740.f));
  UIScale=FMath::Clamp(BaseDrawScale*UserUIScaleMultiplier,.25f,4.f);
  if (bStarMapOpen) UIScale=FMath::Min(UIScale,float(FMath::Min(ViewportPixels.X/1210.,ViewportPixels.Y/488.)));
+ HoverCanvasPos=FVector2D(-9999.f,-9999.f);
+ {
+  float HoverMX=0.f,HoverMY=0.f;
+  if(PC->GetMousePosition(HoverMX,HoverMY) && !IsOverAddedUI(HoverMX,HoverMY))
+   HoverCanvasPos=FVector2D(HoverMX/UIScale,HoverMY/UIScale);
+ }
  Canvas->Canvas->PushRelativeTransform(FScaleMatrix(FVector(UIScale,UIScale,1)));
  if(IsBaseViewOpen()) { DrawBaseView(); Canvas->Canvas->PopTransform(); return; }
  if(PickingShip()){
-  DrawText(PC->InputMode==EOVInputMode::BoardingTarget?TEXT("강습할 적함 선택 · Esc 취소"):TEXT("수납할 아군 소형함 선택 · Esc 취소"),FLinearColor::White,18,18,OVTypography::Font(EOVTextRole::Heading));
+  DrawPanelFrame(14,14,380,40,OpaquePanel,Accent,true,true,true);
+  DrawText(PC->InputMode==EOVInputMode::BoardingTarget?TEXT("강습할 적함 선택 · Esc 취소"):TEXT("수납할 아군 소형함 선택 · Esc 취소"),FLinearColor::White,26,24,OVTypography::Font(EOVTextRole::Heading));
   Canvas->Canvas->PopTransform();return;
  }
 
  if(bPauseMenu) {
   const float W=ViewportPixels.X/UIScale,H=ViewportPixels.Y/UIScale;
-  const float X=(W-390)*.5f,Y=(H-300)*.5f;
-  DrawRect(FLinearColor(.005f,.012f,.025f,.76f),0,0,W,H);DrawRect(Panel,X,Y,390,300);
-  DrawRect(Accent,X,Y,390,3);
-  DrawText(TEXT("작전 일시정지"),FLinearColor::White,X+28,Y+20,OVTypography::Font(EOVTextRole::Heading),1.85f);
-  Button(TEXT("PauseResume"),TEXT("전투 재개"),X+28,Y+78,334,true);
-  Button(TEXT("PauseRestart"),TEXT("현재 임무 재시작"),X+28,Y+120,334);
-  Button(TEXT("PauseSettings"),TEXT("환경 설정 · 화면 배율"),X+28,Y+162,334);
-  Button(TEXT("PauseList"),TEXT("임무 목록"),X+28,Y+204,334);
-  Button(TEXT("PauseTitle"),TEXT("타이틀 화면"),X+28,Y+246,334);
+  const float MW=410.f,MH=334.f;
+  const float X=(W-MW)*.5f,Y=(H-MH)*.5f;
+  DrawRect(FLinearColor(.003f,.008f,.018f,.78f),0,0,W,H);
+  DrawPanelFrame(X,Y,MW,MH,OpaquePanel,Accent,true,true,true);
+  DrawRect(FLinearColor(.018f,.045f,.078f,1.f),X+1,Y+2,MW-2,74);
+  DrawLine(X+1,Y+76,X+MW-1,Y+76,FLinearColor(.16f,.36f,.50f,.8f),1.f);
+  DrawText(TEXT("작전 일시정지"),FLinearColor::White,X+28,Y+16,OVTypography::Font(EOVTextRole::Heading),1.65f);
+  DrawText(TEXT("ESC 또는 F1을 누르면 즉시 전장으로 복귀합니다"),FLinearColor(.58f,.72f,.84f),X+28,Y+51,OVTypography::Font(EOVTextRole::Body),.92f);
+  Button(TEXT("PauseResume"),TEXT("전투 재개   (ESC)"),X+28,Y+94,MW-56,true);
+  Button(TEXT("PauseRestart"),PC->Campaign?TEXT("마지막 자동 저장에서 재개"):TEXT("현재 임무 재시작"),X+28,Y+136,MW-56);
+  Button(TEXT("PauseSettings"),TEXT("환경 설정 · 화면 배율"),X+28,Y+178,MW-56);
+  Button(TEXT("PauseList"),PC->Campaign?TEXT("수동 저장 후 전역 선택으로"):TEXT("임무 목록으로 이동"),X+28,Y+220,MW-56);
+  Button(TEXT("PauseTitle"),PC->Campaign?TEXT("저장 후 타이틀로"):TEXT("타이틀 화면으로"),X+28,Y+262,MW-56,false,EOVTextRole::Button,FLinearColor(1.f,.64f,.54f));
   Canvas->Canvas->PopTransform();return;
  }
  if(IsDebriefOpen()) { DrawDebrief(); Canvas->Canvas->PopTransform(); return; }
- DrawPlayHUD(); DrawFacilityAlerts(); DrawWorldIndicators(); DrawPhase2C(); DrawMission();
+ DrawPlayHUD(); if(PC->Campaign) DrawCampaignOrders(); DrawFacilityAlerts(); DrawWorldIndicators(); DrawPhase2C(); DrawMission();
  DrawBattleNotices();
  DrawPinned();
  if(!PC->bDeveloperMode) { DrawDetails(); DrawInterior(); if(!bStarMapOpen)DrawShipOperations(); DrawStarMap(); }
@@ -969,13 +1032,14 @@ void AOVHUD::DrawHUD()
     } else Line=Candidate;
    }
    if(!Line.IsEmpty())Lines.Add(Line);
-   const float Height=FMath::Min(float(Lines.Num()*19+10),ViewportPixels.Y/UIScale-8.f);
+   const float Height=FMath::Min(float(Lines.Num()*19+12),ViewportPixels.Y/UIScale-8.f);
    const float X=FMath::Clamp(float(Mouse.X+12),4.f,FMath::Max(4.f,float(ViewportPixels.X/UIScale-Width-4)));
    const float Y=FMath::Clamp(float(Mouse.Y+16),4.f,FMath::Max(4.f,float(ViewportPixels.Y/UIScale-Height-4)));
-   DrawRect(Panel,X,Y,Width,Height);
-   for(int32 I=0;I<Lines.Num() && 5+I*19+16<=Height;++I) {
+   DrawPanelFrame(X,Y,Width,Height,OpaquePanel,Accent,false,false,true);
+   DrawRect(Accent,X,Y,3.f,Height);
+   for(int32 I=0;I<Lines.Num() && 6+I*19+16<=Height;++I) {
     float TW=0,TH=0;GetTextSize(Lines[I],TW,TH,OVTypography::Font(EOVTextRole::Body));
-    DrawText(Lines[I],Ink,X+6,Y+5+I*19,OVTypography::Font(EOVTextRole::Body),FMath::Min(1.f,(Width-12)/FMath::Max(1.f,TW)));
+    DrawText(Lines[I],Ink,X+9,Y+6+I*19,OVTypography::Font(EOVTextRole::Body),FMath::Min(1.f,(Width-16)/FMath::Max(1.f,TW)));
    }
   }
  }
@@ -1064,7 +1128,11 @@ void AOVHUD::BeginPlay()
   FString InitialPanel;
   if(FParse::Value(Cmd,TEXT("OVTitlePanel="),InitialPanel))
   {
-   if(InitialPanel.Equals(TEXT("ScenarioSelect"),ESearchCase::IgnoreCase)||InitialPanel.Equals(TEXT("MissionSelect"),ESearchCase::IgnoreCase))
+   if(InitialPanel.Equals(TEXT("Campaign"),ESearchCase::IgnoreCase))
+   {
+    if(auto* Captain=Cast<AOVController>(PlayerOwner)) Captain->ShowCampaignMenu();
+   }
+   else if(InitialPanel.Equals(TEXT("ScenarioSelect"),ESearchCase::IgnoreCase)||InitialPanel.Equals(TEXT("MissionSelect"),ESearchCase::IgnoreCase))
    {
     if(TitleScreenWidget) { TitleScreenWidget->ShowPanel(EOVTitleMenuPanel::ScenarioSelect); }
    }
@@ -1265,7 +1333,7 @@ void AOVHUD::DrawPinned()
  for(int32 I=0;I<PinnedShips.Num();++I)
  {
   const FVector2D Pos=GetPinnedPosition(I),Size=GetPinnedSize(I);const float X=Pos.X,Y=Pos.Y,W=Size.X,H=Size.Y;auto* Ship=PinnedShips[I].Get();
-  DrawRect(Panel,X,Y,W,H);
+  DrawPanelFrame(X,Y,W,H,OpaquePanel,ShipNameColor(Ship),true,true,true);
   AddHitBox(FVector2D(X,Y)*UIScale,Size*UIScale,FName(*FString::Printf(TEXT("PinnedBackground_%d"),I)),true,5);
   Button(FName(*FString::Printf(TEXT("PinnedGrip_%d"),I)),TEXT("이동"),X+4,Y+4,38);
   const FString Title=FitLabel(OVTypography::Font(EOVTextRole::Button),ShipDisplayName(Ship),W-172);

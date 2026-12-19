@@ -1,4 +1,5 @@
 #include "OVPlayScenarioSubsystem.h"
+#include "OVCampaign.h"
 #include "OVHeroSubsystem.h"
 #include "OVHUD.h"
 #include "OVLogisticsSubsystem.h"
@@ -63,6 +64,8 @@ const FOVPlaySceneDefinition* FindDefinition(FName Id)
 {
     static const FOVPlaySceneDefinition Lesson{TEXT("Practice"),TEXT("시스템 실습"),TEXT("안내에 따라 직접 조작하세요."),EOVPlaySceneKind::Sandbox,0,{}};
     static const FOVPlaySceneDefinition Staging{TEXT("SortiePrep"),TEXT("출격 준비"),TEXT("함대를 편성하세요."),EOVPlaySceneKind::Sandbox,0,{}};
+    static const FOVPlaySceneDefinition Operation{TEXT("Campaign"),TEXT("솔라리스 수복 전역"),TEXT("전역 지휘"),EOVPlaySceneKind::Sandbox,0,{}};
+    if(FOVCampaign::IsMode(Id))return &Operation;
     if(Id==Staging.Id)return &Staging;
     if(Id==Lesson.Id)return &Lesson;
     return MakeArrayView(Scenes).FindByPredicate([Id](const FOVPlaySceneDefinition& Entry) { return Entry.Id == Id; });
@@ -327,6 +330,13 @@ bool UOVPlayScenarioSubsystem::Start(AOVController& Controller, FName Id)
     auto* Interior = GetWorld()->GetSubsystem<UOVInteriorSubsystem>();
     Interior->ResetScenario({}, ScenarioSeed);
 
+    if (FOVCampaign::IsMode(Id))
+    {
+        SyncEnvironmentHazard(Controller,EOVSpaceHazardKind::None,FVector::ZeroVector);
+        if (Controller.BeginCampaign(Id)) return true;
+        Controller.ResetPlayScenarioSession(false);
+        return false;
+    }
     const bool bBaseTrial = Definition->Kind == EOVPlaySceneKind::BaseTrial;
     const EOVSpaceHazardKind EffectiveHazard = bApplyingSortie ? Draft.Map : (bPreparingBoardingLesson||Id==TEXT("Practice")||Id==TEXT("SortiePrep"))?EOVSpaceHazardKind::None : !bBaseTrial && (EnvironmentOverride != EOVSpaceHazardKind::None)
         ? EnvironmentOverride
@@ -700,6 +710,7 @@ void UOVPlayScenarioSubsystem::Step(float Delta)
     AOVController* Controller = Owner.Get();
     if (!Controller || !Definition || Result != EOVPlaySceneResult::Running) return;
 
+    if (Controller->Campaign) return;
     if (AOVBlackHoleHazardActor* BlackHole = ActiveBlackHoleActor.Get())
     {
         BlackHole->SimulateHazard(Delta);

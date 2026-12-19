@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "InputCoreTypes.h"
 #include "OVBasePresentation.h"
+#include "OVCampaign.h"
 #include "OVCalibration.h"
 #include "OVShipSystemsComponent.h"
 #include "OVController.h"
@@ -156,7 +157,9 @@ bool AOVHUD::BeginBaseTrial()
 
 FBox AOVHUD::GetBaseBounds() const
 {
-    return IsValid(BasePresentation) ? BasePresentation->GetComponentsBoundingBox(true) : FBox(ForceInit);
+    if (!IsValid(BasePresentation) || BasePresentation->IsHidden()) return FBox(ForceInit);
+    if (BasePresentation->bCampaignBase && !bBaseViewOpen) return FBox(ForceInit);
+    return BasePresentation->GetComponentsBoundingBox(true);
 }
 
 void AOVHUD::ToggleBaseView()
@@ -362,7 +365,10 @@ bool AOVHUD::HandleBaseAction(FName action)
     if (action == TEXT("BaseView"))
     {
         if (!bTitleScreenOpen && !bPauseMenu && !bStarMapOpen && !IsDebriefOpen() && !PickingShip())
-            ToggleBaseView();
+        {
+            if (auto* pc=Cast<AOVController>(PlayerOwner); pc && pc->Campaign) pc->CampaignAction(TEXT("Base"));
+            else ToggleBaseView();
+        }
         return true;
     }
     if (action==TEXT("BaseDockSelected") && IsValid(BasePresentation))
@@ -404,6 +410,56 @@ bool AOVHUD::HandleBaseAction(FName action)
     auto& build=BasePresentation->Build;
     const auto hulls=BasePresentation->YardHulls(BaseInspect);
     auto* pc=Cast<AOVController>(PlayerOwner);
+    if (BasePresentation->bCampaignBase)
+    {
+        if (!pc || !pc->Campaign) return true;
+        if (action==TEXT("BaseMission"))
+        {
+            CancelBasePlacement();
+            pc->CampaignAction(TEXT("Primary"));
+            if (pc->Campaign) BaseNotice=pc->Campaign->Message;
+            return true;
+        }
+        if (action==TEXT("BaseMine"))
+        {
+            BaseNotice=pc->Campaign->Industry.AssignMiners(*pc)
+                ? TEXT("채굴선이 솔라리스 소행성과 기지 사이를 왕복합니다.") : TEXT("투입할 채굴선이 없습니다.");
+            return true;
+        }
+        if (action==TEXT("BaseCapital") && pc->Campaign->Chapter==9)
+        {
+            CancelBasePlacement();
+            pc->Campaign->Industry.Act(*pc);
+            BaseNotice=pc->Campaign->Message;
+            return true;
+        }
+        if (action==TEXT("BaseAtlas")) { pc->CampaignAction(TEXT("Atlas")); return true; }
+        if (action==TEXT("BaseCampaignExit"))
+        {
+            if (pc->CampaignAction(TEXT("Save")) || pc->Campaign->bWon || pc->Campaign->bLost || pc->Campaign->Combat.bFailed)
+                pc->CampaignAction(TEXT("CampaignExit"));
+            else BaseNotice=pc->Campaign->Message;
+            return true;
+        }
+        if (action==TEXT("BaseFiles"))
+        {
+            pc->CampaignAction(TEXT("Save"));
+            BaseNotice=pc->Campaign->Message;
+            return true;
+        }
+        if (action==TEXT("BaseDeveloper") || action==TEXT("BaseUnlimited") || action==TEXT("BaseInstant") ||
+            action==TEXT("BaseIgnoreSpace") || action==TEXT("BaseTrialOps") || action==TEXT("BaseDamageExercise") ||
+            action==TEXT("BaseResearchMode") || action==TEXT("BaseFunded") || action==TEXT("BaseFill") ||
+            action==TEXT("BaseSave") || action==TEXT("BaseLoad")) return true;
+        if (action==TEXT("BaseYardExpand"))
+        {
+            const auto result=BasePresentation->ExpandYard(BaseInspect);
+            BaseNotice=result==OVBase::Error::None ? TEXT("연결구를 유지하며 조선소를 승급합니다.") :
+                result==OVBase::Error::Busy ? TEXT("점유 함선 또는 동시 공사 슬롯을 먼저 비우세요.") :
+                result==OVBase::Error::Ship ? TEXT("승급 공간에 있는 함선을 이동하세요.") : PlacementStatus(result,FString());
+            return true;
+        }
+    }
     auto selectedOrder=[&]() -> FOVBayOrder* {
         TArray<FOVBayOrder*> found;
         for(auto& o:BasePresentation->Orders)
@@ -679,7 +735,7 @@ bool AOVHUD::HandleBaseAction(FName action)
 
 void AOVHUD::AdvanceBaseConstruction(float gameSeconds)
 {
-    if (IsValid(BasePresentation)) BasePresentation->AdvanceConstruction(gameSeconds);
+    if (IsValid(BasePresentation) && !BasePresentation->bCampaignBase) BasePresentation->AdvanceConstruction(gameSeconds);
 }
 
 bool AOVHUD::BaseWindowPointer(FVector2D pixel,bool press)
@@ -756,9 +812,12 @@ void AOVHUD::UpdateBaseView()
     if ((pressed(EKeys::Three) || pressed(EKeys::F4))) pc->Action(TEXT("Speed3"));
     if (pressed(EKeys::Home)) pc->FrameEngagement();
     const int turn=IsBaseBuildMode()?int(pressed(EKeys::E))-int(pressed(EKeys::Q)):0;
-    if (turn || pressed(EKeys::R) || pressed(EKeys::F)) BaseRouteCell.Reset();
+    const int layerDelta=BasePresentation->bCampaignBase
+        ? int(pressed(EKeys::PageUp))-int(pressed(EKeys::PageDown))
+        : int(pressed(EKeys::R))-int(pressed(EKeys::F));
+    if (turn || layerDelta) BaseRouteCell.Reset();
     BaseTurns=(BaseTurns+4+turn)%4;
-    BaseLayer = FMath::Clamp(BaseLayer+int(pressed(EKeys::R))-int(pressed(EKeys::F)),-8,8);
+    BaseLayer = FMath::Clamp(BaseLayer+layerDelta,-8,8);
     float x,y;
     if (pc->IsInputKeyDown(EKeys::MiddleMouseButton) || !pressed(EKeys::LeftMouseButton) || !pc->GetMousePosition(x,y)) return;
     if (IsOverPanel(x,y) || BaseRemoval || BaseRouteCell.IsSet()) return;
@@ -911,26 +970,56 @@ void AOVHUD::DrawBaseView()
             const auto price=OVBase::Def(candidate.Type).Price+OVBase::Resources{40*count,0,0};
             preview=FString::Printf(TEXT("연결 %d칸 · 총 %s%s"),count,*ResourceText(price),build.Charges()?TEXT(""):TEXT(" · 무료 시험"));
         }
-        DrawText(preview,color,14,height-73,OVTypography::Font(EOVTextRole::Body));
+        float pw=0,ph=0;GetTextSize(preview,pw,ph,OVTypography::Font(EOVTextRole::Body));
+        DrawPanelFrame(10,height-76,FMath::Min(width-20.f,pw+20.f),24,FLinearColor(.008f,.018f,.034f,.95f),color,false,false,true);
+        DrawText(FitLabel(OVTypography::Font(EOVTextRole::Body),preview,width-34.f),color,18,height-72,OVTypography::Font(EOVTextRole::Body));
     }
 
     const auto stock=build.Available(), cap=build.Capacity();
-    DrawRect(PanelColor,0,0,width,63);
+    DrawPanelFrame(0,0,width,63,FLinearColor(.008f,.018f,.034f,.98f),AccentColor,false,false,true);
+    DrawLine(0,62,width,62,AccentColor.CopyWithNewOpacity(.55f),1.5f);
     Button(TEXT("BaseBack"),TEXT("함대 화면"),8,5,85);
     Button(TEXT("Pause"),pc->bSimulationPaused?TEXT("재개 ▷"):TEXT("정지 Ⅱ"),98,5,60);
     for (int speed=1;speed<=3;++speed)
         Button(FName(*FString::Printf(TEXT("Speed%d"),speed)),FString::Printf(TEXT("%d×"),speed),
             162+(speed-1)*38,5,35,!pc->bSimulationPaused && pc->SimulationSpeed==speed);
-    Button(TEXT("RestartScene"),TEXT("재시작"),width-162,5,70);
-    Button(TEXT("PlaySceneExit"),TEXT("목록 복귀"),width-88,5,80);
-    DrawText(FString::Printf(TEXT("일반  %d / %d      고급  %d / %d      최고급  %d / %d"),
-        stock.Common,cap.Common,stock.Advanced,cap.Advanced,stock.Rare,cap.Rare),
-        AccentColor,12,38,OVTypography::Font(EOVTextRole::Numeric));
-    FString flags;
-    if(BasePresentation->bUnlimitedConstruction)flags+=TEXT(" · 무제한");
-    if(BasePresentation->bInstantConstruction)flags+=TEXT(" · 즉시 완공");
-    if(BasePresentation->bIgnorePlacement)flags+=TEXT(" · 검사 무시");
-    Button(TEXT("BaseDeveloper"),TEXT("개발도구")+flags,280,5,flags.IsEmpty()?85:240,!flags.IsEmpty());
+    const bool campaign=BasePresentation->bCampaignBase && pc->Campaign.IsValid();
+    const FString balance=FString::Printf(TEXT("일반  %d / %d      고급  %d / %d      최고급  %d / %d"),
+        stock.Common,cap.Common,stock.Advanced,cap.Advanced,stock.Rare,cap.Rare);
+    DrawText(balance,AccentColor,12,38,OVTypography::Font(EOVTextRole::Numeric));
+    if (campaign)
+    {
+        const auto& session=*pc->Campaign;
+        auto* body=OVTypography::Font(EOVTextRole::Body);
+        const float tools=build.CoreTier()>=2 ? 254.f : 178.f;
+        const float primaryW=FMath::Clamp(width-284.f-tools,120.f,207.f);
+        const FString capital=session.Chapter==9 && !session.bStandalone && !session.Combat.bActive
+            ? session.Industry.ActionLabel(9,0) : FString();
+        if (capital.IsEmpty()) Button(TEXT("BaseMission"),session.Caption(),278,5,primaryW,true);
+        else Button(TEXT("BaseCapital"),capital,278,5,primaryW,true);
+        Button(TEXT("BaseMine"),TEXT("채굴 배정"),width-tools,5,80);
+        if (build.CoreTier()>=2) Button(TEXT("BaseAtlas"),TEXT("전역도"),width-168,5,70);
+        Button(TEXT("BaseCampaignExit"),TEXT("저장·종료"),width-92,5,84);
+        const float goalWidth=width-tools-292-primaryW;
+        const FString goal=session.CurrentGoal();
+        if (goalWidth>80) DrawText(FitLabel(body,goal,goalWidth),FLinearColor::White,286+primaryW,9,body);
+        float stockWidth=0,stockHeight=0;
+        GetTextSize(balance,stockWidth,stockHeight,OVTypography::Font(EOVTextRole::Numeric));
+        FString detail=pc->bSimulationPaused ? TEXT("Ⅱ 정지 · Space 재개") : session.Industry.Status();
+        if (BasePresentation->ProductionRate>1.f) detail+=TEXT("  ·  생산 3×");
+        if (goalWidth<=80) detail=goal+TEXT("  ·  ")+detail;
+        if (stockWidth+80<width) DrawText(FitLabel(body,detail,width-stockWidth-46),FLinearColor::White,stockWidth+32,38,body);
+    }
+    else
+    {
+        Button(TEXT("RestartScene"),TEXT("재시작"),width-162,5,70);
+        Button(TEXT("PlaySceneExit"),TEXT("목록 복귀"),width-88,5,80);
+        FString flags;
+        if(BasePresentation->bUnlimitedConstruction)flags+=TEXT(" · 무제한");
+        if(BasePresentation->bInstantConstruction)flags+=TEXT(" · 즉시 완공");
+        if(BasePresentation->bIgnorePlacement)flags+=TEXT(" · 검사 무시");
+        Button(TEXT("BaseDeveloper"),TEXT("개발도구")+flags,280,5,flags.IsEmpty()?85:240,!flags.IsEmpty());
+    }
     int building=0,waiting=0,ready=0;
     for(const auto& o:BasePresentation->Orders){
         building+=o.Phase==EOVBayPhase::Building;
@@ -974,7 +1063,8 @@ void AOVHUD::DrawBaseView()
     }
     TArray<FString> labels;
     for(const TCHAR* name:WindowLabels) labels.Emplace(name);
-    if(pc->bSimulationPaused) DrawText(TEXT("Ⅱ 일시정지"),FLinearColor::Yellow,width*.5f-40,8,OVTypography::Font(EOVTextRole::Heading));
+    if(campaign) labels[3]=TEXT("전역 저장");
+    else if(pc->bSimulationPaused) DrawText(TEXT("Ⅱ 일시정지"),FLinearColor::Yellow,width*.5f-40,8,OVTypography::Font(EOVTextRole::Heading));
     if(building) labels[0]+=FString::Printf(TEXT(" · 건조 %d"),building);
     if(waiting) labels[0]+=FString::Printf(TEXT(" · 대기 %d"),waiting);
     if(ready) labels[0]+=FString::Printf(TEXT(" · 출격 가능 %d"),ready);
@@ -1016,9 +1106,10 @@ void AOVHUD::DrawBaseWindow(int32 id,int32 priority)
     win.Position.Y=FMath::Clamp(win.Position.Y,64.,FMath::Max(64.,screenH-(win.bMinimized?32.:win.Size.Y)));
     const float X=win.Position.X,Y=win.Position.Y,W=win.Size.X,H=win.bMinimized?32:win.Size.Y;
     const auto tag=[id](FName n){return FName(*FString::Printf(TEXT("BaseWin%d_%s"),id,*n.ToString()));};
-    DrawRect(PanelColor,X,Y,W,H);
+    DrawPanelFrame(X,Y,W,H,FLinearColor(.008f,.018f,.034f,1.f),AccentColor,true,true,true);
     AddHitBox(win.Position*UIScale,FVector2D(W,H)*UIScale,tag(TEXT("Frame")),true,priority);
-    DrawRect(FLinearColor(.04f,.14f,.19f),X,Y,W,32);
+    DrawRect(FLinearColor(.020f,.048f,.084f,1.f),X+1,Y+2,W-2,30);
+    DrawLine(X+1,Y+32,X+W-1,Y+32,FLinearColor(.16f,.42f,.58f,.85f),1.f);
     const auto body=OVTypography::Font(EOVTextRole::Body);
     const auto heading=OVTypography::Font(EOVTextRole::Heading);
     const bool hasBuilding=id==5 && BaseInspect>=0 && BaseInspect<BasePresentation->ModuleCount();
@@ -1026,8 +1117,12 @@ void AOVHUD::DrawBaseWindow(int32 id,int32 priority)
     DrawText(windowTitle,AccentColor,X+12,Y+6,heading);
     const auto control=[&](FName n,const FString& label,float left,float top,float w,float h,bool active,float factor)
     {
-        DrawRect(active?FLinearColor(.04f,.38f,.46f):FLinearColor(.06f,.14f,.20f),left,top,w,h);
-        DrawText(FitLabel(body,label,w/factor-8),FLinearColor::White,left+4*factor,top+4*factor,body,factor);
+        const bool hovered=HoverCanvasPos.X>=left && HoverCanvasPos.X<=left+w && HoverCanvasPos.Y>=top && HoverCanvasPos.Y<=top+h;
+        const FLinearColor fill=active?FLinearColor(.032f,.25f,.34f,1.f):hovered?FLinearColor(.055f,.15f,.23f,1.f):FLinearColor(.026f,.064f,.105f,1.f);
+        const FLinearColor border=active?AccentColor:hovered?FLinearColor(.24f,.72f,.88f,1.f):FLinearColor(.13f,.30f,.44f,.92f);
+        DrawPanelFrame(left,top,w,h,fill,border,false,false,false);
+        if(active||hovered)DrawRect(AccentColor,left+1,top+1,2.5f,FMath::Max(1.f,h-2.f));
+        DrawText(FitLabel(body,label,w/factor-10),FLinearColor::White,left+6*factor,top+4*factor,body,factor);
         const FVector2D center(left+w*.5f,top+h*.5f);
         ActionCenters.Add(n,center);
         ActionCenters.Add(tag(n),center);
@@ -1038,12 +1133,17 @@ void AOVHUD::DrawBaseWindow(int32 id,int32 priority)
     control(TEXT("Close"),TEXT("×"),X+W-32,Y+2,30,27,false,1);
     if (win.bMinimized) return;
     if (!win.bPinned)
-        for (float length : {6.f,11.f,16.f}) DrawLine(X+W-length,Y+H-2,X+W-2,Y+H-length,AccentColor,1);
+        for (float length : {6.f,11.f,16.f}) DrawLine(X+W-length,Y+H-2,X+W-2,Y+H-length,AccentColor.CopyWithNewOpacity(.75f),1.2f);
     const float factor=FMath::Min((W-5)/designW,(H-38)/designH);
     const auto px=[&](float v){return X+v*factor;};
     const auto py=[&](float v){return Y+32+(v-60)*factor;};
+    if (id<=2) DrawLine(px(214),Y+38,px(214),Y+H-10,FLinearColor(.12f,.30f,.44f,.70f),1.f);
     const auto label=[&](const FString& t,FLinearColor c,float x,float y,UFont* f)
-        {DrawText(t,c,px(x),py(y),f,factor);};
+        {
+            const float maxColW=(id<=2 && x<214.f)?(206.f-x):(designW-x-8.f);
+            const FString safe=t.Contains(TEXT("\n"))?t:FitLabel(f,t,FMath::Max(40.f,maxColW));
+            DrawText(safe,c,px(x),py(y),f,factor);
+        };
     const auto button=[&](FName n,const FString& t,float x,float y,float w,bool active=false)
         {control(n,t,px(x),py(y),w*factor,27*factor,active,factor);};
     const auto rect=[&](FLinearColor c,float x,float y,float w,float h)
@@ -1082,7 +1182,7 @@ void AOVHUD::DrawBaseWindow(int32 id,int32 priority)
         button(TEXT("BaseInspect"),TEXT("시설 선택"),12,319,190,BasePick==0);
         button(TEXT("BaseAutoConnect"),bBaseAutoConnect?TEXT("자동 연결 켜짐"):TEXT("자동 연결 꺼짐"),12,352,190,bBaseAutoConnect);
         label(FString::Printf(TEXT("고도 %d m · 방향 %d°"),BaseLayer*25,BaseTurns*90),FLinearColor::White,12,389,body);
-        label(TEXT("Q/E 회전 · R/F 고도"),FLinearColor::White,12,415,body);
+        label(BasePresentation->bCampaignBase ? TEXT("Q/E 회전 · PgUp/PgDn 고도") : TEXT("Q/E 회전 · R/F 고도"),FLinearColor::White,12,415,body);
         if(!BasePick)
             label(TEXT("건설할 모듈을 선택하세요."),FLinearColor::White,right,328,body);
     }
@@ -1098,22 +1198,26 @@ void AOVHUD::DrawBaseWindow(int32 id,int32 priority)
             if(build.HasTechnology(tech)) return TEXT("완료");
             for(const auto& job:BasePresentation->Science) if(job.Tech==i)
                 return &job==&BasePresentation->Science[0]?TEXT("진행 중"):TEXT("대기");
-            if(!build.HasTechnology(rule.Prior) || !build.HasTechnology(rule.AdditionalPrior)) return TEXT("선행 연구 필요");
-            if(build.CoreTier()<rule.CoreTier) return TEXT("코어 증설 필요");
+            const bool sponsored=BasePresentation->bEarlyDestroyerResearch && tech==OVBase::Technology::HullMedium;
+            if(!sponsored && (!build.HasTechnology(rule.Prior) || !build.HasTechnology(rule.AdditionalPrior))) return TEXT("선행 연구 필요");
+            if(!sponsored && build.CoreTier()<rule.CoreTier) return TEXT("코어 증설 필요");
             if(lab==INDEX_NONE) return TEXT("연구소 필요");
             const auto& module=build.Modules()[lab];
             if(module.Remaining>0 || !BasePresentation->IsModuleConnected(lab)) return TEXT("연구소 가동 대기");
+            if(sponsored) return TEXT("연구 가능");
             if(module.Level<rule.CoreTier) return TEXT("연구소 증설 필요");
             if(!build.Available().Covers(BasePresentation->ResearchPrice(i))) return TEXT("연구 자원 부족");
             return TEXT("연구 가능");
         };
         label(selected.Name,AccentColor,12,74,heading);
         label(state(BaseTechChoice),FLinearColor::White,12,106,body);
-        label(FString::Printf(TEXT("선행 · %s"),TechnologyName(selected.Prior)),FLinearColor::White,12,132,body);
+        const bool sponsored=BasePresentation->bEarlyDestroyerResearch && BaseTechChoice==int(OVBase::Technology::HullMedium);
+        label(sponsored ? FString(TEXT("기지공학 II 동시 인계")) : FString::Printf(TEXT("선행 · %s"),TechnologyName(selected.Prior)),FLinearColor::White,12,132,body);
         if(selected.AdditionalPrior!=OVBase::Technology::None)
             label(FString::Printf(TEXT("      + %s"),TechnologyName(selected.AdditionalPrior)),FLinearColor::White,12,150,body);
-        label(FString::Printf(TEXT("코어 %s · 연구소 %s"),roman[selected.CoreTier-1],roman[selected.CoreTier-1]),FLinearColor::White,12,168,body);
-        label(ResourceText(BasePresentation->ResearchPrice(BaseTechChoice)),AccentColor,12,197,body);
+        const int tier=sponsored?1:selected.CoreTier;
+        label(FString::Printf(TEXT("코어 %s · 연구소 %s"),roman[tier-1],roman[tier-1]),FLinearColor::White,12,168,body);
+        label(sponsored ? FString(TEXT("사령부 연구비 지원")) : ResourceText(BasePresentation->ResearchPrice(BaseTechChoice)),AccentColor,12,197,body);
         label(FString::Printf(TEXT("연구 시간 %.0f초"),BasePresentation->ResearchSeconds(BaseTechChoice)),FLinearColor::White,12,224,body);
         button(TEXT("BaseResearchStart"),bBaseInstantResearch?TEXT("시험 해금"):TEXT("연구 예약"),12,261,190);
         if(!BasePresentation->Science.IsEmpty()){
@@ -1195,17 +1299,17 @@ void AOVHUD::DrawBaseWindow(int32 id,int32 priority)
         for(int index=0;index<BasePresentation->ModuleCount();++index){
             const auto& m=build.Modules()[index];
             FString status=m.Remaining>0?TEXT("공사 중"):TEXT("가동");
-            int priority=2;
-            if(!network[index] && OVBase::Completed(m)){status=TEXT("단절");priority=0;}
-            if(m.Remaining>0 && BasePresentation->ConstructionBlocker(index)){status=TEXT("건설 공간 차단");priority=0;}
+            int rowPriority=2;
+            if(!network[index] && OVBase::Completed(m)){status=TEXT("단절");rowPriority=0;}
+            if(m.Remaining>0 && BasePresentation->ConstructionBlocker(index)){status=TEXT("건설 공간 차단");rowPriority=0;}
             for(const auto& order:BasePresentation->Orders){
                 if(order.Facility!=m.Id) continue;
-                if(order.ExitBlocker.IsValid()){status=TEXT("출입로 차단");priority=0;break;}
-                if(priority>0 && order.Phase==EOVBayPhase::Queued && !order.Wait.IsEmpty()){
-                    status=order.Wait;priority=0;
-                }else if(priority>1 && order.Phase==EOVBayPhase::Ready){status=TEXT("출격 가능");priority=1;}
+                if(order.ExitBlocker.IsValid()){status=TEXT("출입로 차단");rowPriority=0;break;}
+                if(rowPriority>0 && order.Phase==EOVBayPhase::Queued && !order.Wait.IsEmpty()){
+                    status=order.Wait;rowPriority=0;
+                }else if(rowPriority>1 && order.Phase==EOVBayPhase::Ready){status=TEXT("출격 가능");rowPriority=1;}
             }
-            if(bBaseAllFacilities || priority<2) rows.Add({index,MoveTemp(status),priority});
+            if(bBaseAllFacilities || rowPriority<2) rows.Add({index,MoveTemp(status),rowPriority});
         }
         rows.StableSort([](const FacilityRow& a,const FacilityRow& b){return a.Priority<b.Priority;});
         const int pages=FMath::Max(1,FMath::DivideAndRoundUp(rows.Num(),6));
@@ -1437,7 +1541,17 @@ void AOVHUD::DrawBaseWindow(int32 id,int32 priority)
                     button(TEXT("BaseBayRepair"),TEXT("견적 수리"),right,373,106);
                     button(TEXT("BaseBayRefit"),TEXT("무장 교체 · 40"),right+114,373,114);
                 }
-            }else button(TEXT("BaseDemolish"),TEXT("철거 보기"),right,365,232);
+            }else
+            {
+                const auto target=OVBase::NextYard(item.Type);
+                if(BasePresentation->bCampaignBase && OVBase::Known(target))
+                {
+                    const auto cost=OVBase::Def(target).Price-OVBase::Def(item.Type).Price;
+                    label(ResourceText(cost),AccentColor,right,287,body);
+                    button(TEXT("BaseYardExpand"),FString(ModuleName(target))+TEXT(" 승급"),right,317,232);
+                }
+                button(TEXT("BaseDemolish"),TEXT("철거 보기"),right,365,232);
+            }
         }
         else if(!BaseRemoval && item.Type==OVBase::Kind::Academy && !item.Remaining && network[BaseInspect]){
             button(TEXT("BaseAcademyRoster"),TEXT("세력 영웅 명단"),right,270,230);

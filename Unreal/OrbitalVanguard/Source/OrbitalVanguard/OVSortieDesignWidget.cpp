@@ -63,6 +63,52 @@ const TCHAR* RoomNames[RoomsCount] = {TEXT("빈 슬롯"),TEXT("코어"),TEXT("�
         return Result.bIsValid?Result:Nearest;
     }
 
+FLinearColor RoomAccentColor(int32 Room)
+{
+    switch(static_cast<EOVFacilityType>(Room)){
+    case EOVFacilityType::Core: return FLinearColor(1.f,.78f,.24f);
+    case EOVFacilityType::Bridge: return FLinearColor(.19f,.88f,1.f);
+    case EOVFacilityType::WeaponControl:
+    case EOVFacilityType::Ammo:
+    case EOVFacilityType::Capacitor:
+    case EOVFacilityType::MissileStorage: return FLinearColor(1.f,.56f,.22f);
+    case EOVFacilityType::ShieldControl:
+    case EOVFacilityType::Interception: return FLinearColor(.26f,.68f,1.f);
+    case EOVFacilityType::Hangar:
+    case EOVFacilityType::FighterControl:
+    case EOVFacilityType::Boarding: return FLinearColor(.20f,.86f,.72f);
+    case EOVFacilityType::LifeSupport:
+    case EOVFacilityType::Security: return FLinearColor(.28f,.90f,.52f);
+    default: return FLinearColor(.36f,.58f,.74f);
+    }
+}
+
+FSlateBrush MakeDesignBoxBrush(FLinearColor Fill, FLinearColor Outline, float Radius = 5.f, float Width = 1.f)
+{
+    FSlateBrush Brush;
+    Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+    Brush.TintColor = FSlateColor(Fill);
+    Brush.OutlineSettings = FSlateBrushOutlineSettings(Radius, FSlateColor(Outline), Width);
+    return Brush;
+}
+
+class SDragGripDots : public SLeafWidget
+{
+public:
+    SLATE_BEGIN_ARGS(SDragGripDots) {} SLATE_END_ARGS()
+    void Construct(const FArguments&) {}
+    virtual FVector2D ComputeDesiredSize(float) const override { return {10, 16}; }
+    virtual int32 OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& List, int32 Layer, const FWidgetStyle&, bool) const override
+    {
+        const auto* White = FCoreStyle::Get().GetBrush("WhiteBrush");
+        const FLinearColor DotColor(.28f, .48f, .62f, .85f);
+        for (int32 Row = 0; Row < 3; ++Row)
+            for (int32 Col = 0; Col < 2; ++Col)
+                FSlateDrawElement::MakeBox(List, Layer, G.ToPaintGeometry(FVector2f(2.f, 2.f), FSlateLayoutTransform(FVector2f(1.f + Col * 5.f, 2.f + Row * 5.f))), White, ESlateDrawEffect::None, DotColor);
+        return Layer;
+    }
+};
+
 class SFacilityIllustration : public SLeafWidget
 {
 public:
@@ -174,17 +220,40 @@ TSharedRef<SWidget> UOVSortiePartCard::RebuildWidget()
             Art=SNew(SImage).Image(&CardBrush);
         }
     }
-    return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(.035,.08,.12)).Padding(4)
+    NormalFrameBrush=MakeDesignBoxBrush(FLinearColor(.010f,.024f,.044f,.96f),FLinearColor(.045f,.095f,.155f,1.f),5.f,1.f);
+    HoverFrameBrush=MakeDesignBoxBrush(FLinearColor(.020f,.055f,.094f,.98f),FLinearColor(.14f,.80f,.94f,1.f),5.f,1.4f);
+    ThumbFrameBrush=MakeDesignBoxBrush(FLinearColor(.004f,.010f,.020f,1.f),FLinearColor(.040f,.085f,.140f,1.f),4.f,1.f);
+    return SAssignNew(RootBorder,SBorder).BorderImage(&NormalFrameBrush).Padding(FMargin(6,5))
     [
         SNew(SHorizontalBox)
-        +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(66).HeightOverride(43)[Art]]
-        +SHorizontalBox::Slot().FillWidth(1).Padding(7,1).VAlign(VAlign_Center)
+        +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+        [
+            SNew(SBorder).BorderImage(&ThumbFrameBrush).Padding(2)
+            [
+                SNew(SBox).WidthOverride(64).HeightOverride(42)[Art]
+            ]
+        ]
+        +SHorizontalBox::Slot().FillWidth(1).Padding(8,1).VAlign(VAlign_Center)
         [
             SNew(SVerticalBox)
-            +SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Caption)).Font(OVTypography::Style(EOVTextRole::Button,14)).AutoWrapText(true)]
-            +SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Description)).Font(OVTypography::Style(EOVTextRole::Body,11)).ColorAndOpacity(Muted).AutoWrapText(true)]
+            +SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Caption)).Font(OVTypography::Style(EOVTextRole::Button,13)).ColorAndOpacity(FLinearColor(.94f,.97f,1.f)).AutoWrapText(true)]
+            +SVerticalBox::Slot().AutoHeight().Padding(0,2,0,0)[SNew(STextBlock).Text(FText::FromString(Description)).Font(OVTypography::Style(EOVTextRole::Body,11)).ColorAndOpacity(Muted).AutoWrapText(true)]
+        ]
+        +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4,0,2,0)
+        [
+            SNew(SDragGripDots)
         ]
     ];
+}
+void UOVSortiePartCard::NativeOnMouseEnter(const FGeometry& G,const FPointerEvent& E)
+{
+    Super::NativeOnMouseEnter(G,E);
+    if(RootBorder.IsValid())RootBorder->SetBorderImage(&HoverFrameBrush);
+}
+void UOVSortiePartCard::NativeOnMouseLeave(const FPointerEvent& E)
+{
+    Super::NativeOnMouseLeave(E);
+    if(RootBorder.IsValid())RootBorder->SetBorderImage(&NormalFrameBrush);
 }
 FReply UOVSortiePartCard::NativeOnMouseButtonDown(const FGeometry&,const FPointerEvent& Event)
 {
@@ -328,19 +397,34 @@ int32 UOVSortieDesignBoard::NativePaint(const FPaintArgs&,const FGeometry& G,con
     auto Text=[&](FVector2D P,const FString& Caption,int32 FontSize,FLinearColor Color){
         FSlateDrawElement::MakeText(Out,Layer+5,Region(P,Size),Caption,OVTypography::Style(EOVTextRole::Button,FontSize),ESlateDrawEffect::None,Color);
     };
-    Box(FBox2D(FVector2D::ZeroVector,Size),Layer,FLinearColor(.007,.017,.03));
+    Box(FBox2D(FVector2D::ZeroVector,Size),Layer,FLinearColor(.006f,.014f,.026f,1.f));
+    if(!bExternal){
+        for(double GX=36.;GX<Size.X-2.;GX+=36.)Line({{GX,1},{GX,Size.Y-1}},Layer,FLinearColor(.032f,.082f,.130f,.45f),1.f);
+        for(double GY=36.;GY<Size.Y-2.;GY+=36.)Line({{1,GY},{Size.X-1,GY}},Layer,FLinearColor(.032f,.082f,.130f,.45f),1.f);
+    }
     if(bExternal && PreviewBrush.GetResourceObject())
         FSlateDrawElement::MakeBox(Out,Layer+1,G.ToPaintGeometry(),&PreviewBrush);
+    // Outer technical frame & subtle cyan corner ticks.
+    Line({{0.5,0.5},{Size.X-0.5,0.5},{Size.X-0.5,Size.Y-0.5},{0.5,Size.Y-0.5},{0.5,0.5}},Layer+4,FLinearColor(.09f,.24f,.36f,.9f),1.f);
+    const double CL=12.;
+    Line({{2,2+CL},{2,2},{2+CL,2}},Layer+4,Accent,1.8f);
+    Line({{Size.X-2-CL,2},{Size.X-2,2},{Size.X-2,2+CL}},Layer+4,Accent,1.8f);
+    Line({{2,Size.Y-2-CL},{2,Size.Y-2},{2+CL,Size.Y-2}},Layer+4,Accent,1.8f);
+    Line({{Size.X-2-CL,Size.Y-2},{Size.X-2,Size.Y-2},{Size.X-2,Size.Y-2-CL}},Layer+4,Accent,1.8f);
     const auto& Boxes=SlotGeometry(Size);
+    TMap<int32,TArray<int32>> DeckLinks;
     if(!bExternal){
         for(const auto& Edge:Layout.Connections){
             const int32 A=Layout.GetSlotIndex(Edge.FromSlot),B=Layout.GetSlotIndex(Edge.ToSlot);
             if(!Boxes.IsValidIndex(A)||!Boxes.IsValidIndex(B))continue;
             const bool ShowA=Boxes[A].bIsValid,ShowB=Boxes[B].bIsValid;
-            if(ShowA && ShowB)Line({Boxes[A].GetCenter(),Boxes[B].GetCenter()},Layer+1,FLinearColor(.22,.40,.53),2);
+            if(ShowA && ShowB){
+                Line({Boxes[A].GetCenter(),Boxes[B].GetCenter()},Layer+1,FLinearColor(.08f,.26f,.40f,.55f),5.f);
+                Line({Boxes[A].GetCenter(),Boxes[B].GetCenter()},Layer+1,FLinearColor(.24f,.52f,.68f,.95f),1.8f);
+            }
             else if(ShowA || ShowB){
                 const int32 Here=ShowA?A:B,There=ShowA?B:A;
-                Text(FVector2D(Boxes[Here].Min.X,Boxes[Here].Max.Y+1),FString::Printf(TEXT("↕ %d층"),Layout.Slots[There].DeckId),9,Muted);
+                DeckLinks.FindOrAdd(Here).AddUnique(Layout.Slots[There].DeckId);
             }
         }
     }
@@ -355,27 +439,29 @@ int32 UOVSortieDesignBoard::NativePaint(const FPaintArgs&,const FGeometry& G,con
             FLinearColor Color=Special?Purple:PD?Amber:Accent;
             const FVector2D Anchor=Mirror->Project(Mount.LocalPosition)*Size;
             if(FVector2D::DistSquared(P,Anchor)>9){
-                Line({Anchor,P},Layer+1,Color,1.4f);
-                Box(FBox2D(Anchor-FVector2D(2,2),Anchor+FVector2D(2,2)),Layer+2,Color);
+                Line({Anchor,P},Layer+1,Color,1.5f);
+                Box(FBox2D(Anchor-FVector2D(2.5,2.5),Anchor+FVector2D(2.5,2.5)),Layer+2,Color);
             }
             const bool Empty=Play->SortieWeaponAt(I).IsNone();
-            Box(R,Layer+2,Empty?FLinearColor(.02,.045,.07,.77):Color*.43f);
+            Box(R,Layer+2,Empty?FLinearColor(.010f,.025f,.045f,.86f):Color*.40f);
             TArray<FVector2D> Shape;
             if(Special)Shape={P+FVector2D(0,-14),P+FVector2D(14,0),P+FVector2D(0,14),P+FVector2D(-14,0),P+FVector2D(0,-14)};
             else if(PD)Shape={P+FVector2D(0,-14),P+FVector2D(14,12),P+FVector2D(-14,12),P+FVector2D(0,-14)};
             else Shape={R.Min,{R.Max.X,R.Min.Y},R.Max,{R.Min.X,R.Max.Y},R.Min};
-            Line(Shape,Layer+3,Color,2);
-            if(Selected||Focus){auto S=R.ExpandBy(4);Line({S.Min,{S.Max.X,S.Min.Y},S.Max,{S.Min.X,S.Max.Y},S.Min},Layer+4,FLinearColor::White,1.5);}
+            Line(Shape,Layer+3,Color,2.f);
+            if(Selected||Focus){auto S=R.ExpandBy(4.5);Line({S.Min,{S.Max.X,S.Min.Y},S.Max,{S.Min.X,S.Max.Y},S.Min},Layer+4,FLinearColor::White,1.8f);}
             Text(P-FVector2D(I<9?4:8,8),FString::FromInt(I+1),10,FLinearColor::White);
         }else{
             const int32 Room=int32(Play->SortieRoomAt(I));
-            Box(R,Layer+2,Focus?Amber:Selected?Accent:Room?FLinearColor(.18,.40,.49):FLinearColor(.17,.27,.32));
-            Box(R.ExpandBy(-1.5),Layer+3,FLinearColor(.025,.075,.1));
+            const FLinearColor RoomCol=Room?RoomAccentColor(Room):FLinearColor(.14f,.24f,.32f);
+            Box(R,Layer+2,Focus?Amber:Selected?Accent:Room?RoomCol*.72f:FLinearColor(.12f,.22f,.30f));
+            Box(R.ExpandBy(-1.5),Layer+3,Selected?FLinearColor(.020f,.085f,.125f):Room?FLinearColor(.014f,.042f,.068f):FLinearColor(.009f,.022f,.038f));
+            if(Room)Box(FBox2D(R.Min+FVector2D(1.5,1.5),FVector2D(R.Min.X+4.5,R.Max.Y-1.5)),Layer+4,RoomCol);
             const auto Measure=FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
             FString Name=OVSortieParts::RoomName(Room);
             int32 Font=13;
             auto Extent=FVector2D(Measure->Measure(Name,OVTypography::Style(EOVTextRole::Button,Font)));
-            const double MaxWidth=R.GetSize().X-6;
+            const double MaxWidth=R.GetSize().X-10;
             if(Extent.X>MaxWidth){
                 Font=FMath::Clamp(FMath::FloorToInt(Font*MaxWidth/Extent.X),9,13);
                 Extent=FVector2D(Measure->Measure(Name,OVTypography::Style(EOVTextRole::Button,Font)));
@@ -384,7 +470,21 @@ int32 UOVSortieDesignBoard::NativePaint(const FPaintArgs&,const FGeometry& G,con
                     Extent=FVector2D(Measure->Measure(Name,OVTypography::Style(EOVTextRole::Button,Font)));
                 }
             }
-            Text(P-Extent*.5,Name,Font,Room?FLinearColor::White:Muted);
+            Text(P-Extent*.5+FVector2D(Room?1.5:0.,0.),Name,Font,Room?FLinearColor::White:Muted);
+            if(TArray<int32>* Targets=DeckLinks.Find(I); Targets && !Targets->IsEmpty()){
+                Targets->Sort();
+                FString Badge=TEXT("↕");
+                for(int32 T=0;T<Targets->Num();++T){if(T>0)Badge+=TEXT("·");Badge+=FString::FromInt((*Targets)[T]);}
+                Badge+=TEXT("층");
+                const auto BExt=FVector2D(Measure->Measure(Badge,OVTypography::Style(EOVTextRole::Button,9)));
+                const double PW=BExt.X+8., PH=15.;
+                const double PX=FMath::Clamp(P.X-PW*.5,4.,FMath::Max(4.,Size.X-PW-4.));
+                const double PY=FMath::Clamp(R.Max.Y+3.,4.,FMath::Max(4.,Size.Y-PH-4.));
+                const FBox2D Pill(FVector2D(PX,PY),FVector2D(PX+PW,PY+PH));
+                Box(Pill,Layer+3,Accent*.75f);
+                Box(Pill.ExpandBy(-1.),Layer+4,FLinearColor(.008f,.026f,.046f,.98f));
+                Text(FVector2D(PX+4.,PY+1.),Badge,9,Accent);
+            }
         }
     }
     return Layer+5;

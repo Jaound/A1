@@ -34,6 +34,14 @@
 
 namespace OVHeroUI
 {
+FSlateBrush MakeBox(FLinearColor Fill, FLinearColor Outline, float Radius = 5.f, float Width = 1.f)
+{
+    FSlateBrush Brush;
+    Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+    Brush.TintColor = FSlateColor(Fill);
+    Brush.OutlineSettings = FSlateBrushOutlineSettings(Radius, FSlateColor(Outline), Width);
+    return Brush;
+}
 UTextBlock* Text(UWidgetTree* Tree, const FString& Value, int32 Size = 0, EOVTextRole Role=EOVTextRole::Body)
 {
     auto* Label = Tree->ConstructWidget<UTextBlock>();
@@ -42,24 +50,31 @@ UTextBlock* Text(UWidgetTree* Tree, const FString& Value, int32 Size = 0, EOVTex
     Label->SetText(FText::FromString(Value)); Label->SetAutoWrapText(true);
     return Label;
 }
-void StyleButton(UButton* Button)
+void StyleButton(UButton* Button, bool bSelected = false)
 {
-    Button->SetBackgroundColor(FLinearColor(.045f,.15f,.23f));
+    FButtonStyle Style;
+    const FLinearColor Border = bSelected ? FLinearColor(.12f,.78f,.94f,1.f) : FLinearColor(.045f,.105f,.165f,1.f);
+    const FLinearColor Fill = bSelected ? FLinearColor(.018f,.088f,.140f,.98f) : FLinearColor(.012f,.028f,.052f,.95f);
+    Style.Normal = MakeBox(Fill, Border, 5.f, bSelected ? 1.5f : 1.f);
+    Style.Hovered = MakeBox(FLinearColor(.024f,.064f,.108f,.98f), FLinearColor(.16f,.82f,.96f,1.f), 5.f, 1.4f);
+    Style.Pressed = MakeBox(FLinearColor(.008f,.020f,.038f,.98f), FLinearColor(.20f,.90f,1.f,1.f), 5.f, 1.f);
+    Style.Disabled = MakeBox(FLinearColor(.006f,.014f,.026f,.55f), FLinearColor(.028f,.055f,.085f,.7f), 5.f, 1.f);
+    Button->SetStyle(Style);
     Button->SetColorAndOpacity(FLinearColor(.95f,.98f,1));
 }
 UButton* Button(UWidgetTree* Tree, UVerticalBox* Parent, const TCHAR* Label)
 {
     auto* Result = Tree->ConstructWidget<UButton>(); StyleButton(Result);
-    Result->AddChild(Text(Tree,Label,0,EOVTextRole::Button));
+    if (auto* Slot = Cast<UButtonSlot>(Result->AddChild(Text(Tree,Label,0,EOVTextRole::Button)))) Slot->SetPadding(FMargin(8,5));
     Parent->AddChildToVerticalBox(Result)->SetPadding(FMargin(0,3));
     return Result;
 }
 UButton* RowButton(UWidgetTree* Tree, UHorizontalBox* Parent, const TCHAR* Label)
 {
     auto* Result = Tree->ConstructWidget<UButton>(); StyleButton(Result);
-    Result->AddChild(Text(Tree,Label,0,EOVTextRole::Button));
+    if (auto* BSlot = Cast<UButtonSlot>(Result->AddChild(Text(Tree,Label,0,EOVTextRole::Button)))) BSlot->SetPadding(FMargin(8,5));
     auto* Slot = Parent->AddChildToHorizontalBox(Result);
-    Slot->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); Slot->SetPadding(FMargin(2,3));
+    Slot->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); Slot->SetPadding(FMargin(3,3));
     return Result;
 }
 FString Role(int32 Index)
@@ -115,11 +130,11 @@ void UOVHeroCard::Update(const FOVHeroCardView& View)
     if(DisplayName.Len()>14)DisplayName=DisplayName.Left(13)+TEXT("…");
     NameLabel->SetText(FText::FromString(DisplayName));
     RoleLabel->SetText(FText::FromString(FString::Printf(TEXT("%s · Lv.%d"),*View.Role,View.Level)));
-    StateLabel->SetText(FText::FromString((View.bSelected ? TEXT("✓ ") : TEXT("")) + View.State));
+    StateLabel->SetText(FText::FromString((View.bSelected ? TEXT("▶ ") : TEXT("")) + View.State));
     Health->SetVisibility(View.bHPKnown ? ESlateVisibility::Visible : ESlateVisibility::Hidden);
     Health->SetPercent(View.bHPKnown ? FMath::Clamp(View.HP/FMath::Max(1.f,View.MaxHP),0.f,1.f) : 0.f);
-    Health->SetFillColorAndOpacity(View.bLost ? FLinearColor(.4f,.4f,.45f) : FLinearColor(.25f,.85f,.6f));
-    SetBackgroundColor(View.bSelected ? FLinearColor(.1f,.34f,.44f) : FLinearColor(.04f,.09f,.15f));
+    Health->SetFillColorAndOpacity(View.bLost ? FLinearColor(.4f,.4f,.45f) : FLinearColor(.20f,.86f,.68f));
+    OVHeroUI::StyleButton(this, View.bSelected);
     OVTypography::Tooltip(this,FText::FromString(View.Name+TEXT("\n")+View.Location + (View.bHPKnown ? FString::Printf(TEXT("\nHP %.0f / %.0f"),View.HP,View.MaxHP) : TEXT(""))));
 }
 
@@ -128,18 +143,23 @@ void UOVHeroWidget::NativeOnInitialized()
     Super::NativeOnInitialized();
     using namespace OVHeroUI;
     auto* Border = WidgetTree->ConstructWidget<UBorder>();
-    Border->SetBrushColor(FLinearColor(.008f,.02f,.04f,.97f)); Border->SetPadding(FMargin(10)); WidgetTree->RootWidget = Border;
+    Border->SetBrush(MakeBox(FLinearColor(.006f,.014f,.028f,.98f),FLinearColor(.12f,.72f,.88f,.95f),7.f,1.2f));
+    Border->SetPadding(FMargin(12,10)); WidgetTree->RootWidget = Border;
     auto* Frame = WidgetTree->ConstructWidget<UVerticalBox>(); Border->AddChild(Frame);
     auto* Outer = WidgetTree->ConstructWidget<UScrollBox>();
     auto* Box = WidgetTree->ConstructWidget<UVerticalBox>(); Outer->AddChild(Box);
-    auto* Top = WidgetTree->ConstructWidget<UHorizontalBox>(); Frame->AddChildToVerticalBox(Top);
-    Header = Text(WidgetTree,TEXT("영웅"),0,EOVTextRole::Heading); Top->AddChildToHorizontalBox(Header)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+    auto* Top = WidgetTree->ConstructWidget<UHorizontalBox>(); Frame->AddChildToVerticalBox(Top)->SetPadding(FMargin(0,0,0,6));
+    Header = Text(WidgetTree,TEXT("영웅"),0,EOVTextRole::Heading); Header->SetColorAndOpacity(FSlateColor(FLinearColor(.18f,.86f,.98f)));
+    Top->AddChildToHorizontalBox(Header)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
     auto* CloseButton=RowButton(WidgetTree,Top,TEXT("닫기"));
     CloseButton->OnClicked.AddDynamic(this,&UOVHeroWidget::Close);
     if(auto* CloseSlot=Cast<UHorizontalBoxSlot>(CloseButton->Slot))CloseSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
     // Selection and its primary actions remain visible while the roster scrolls.
     StandingBox=WidgetTree->ConstructWidget<USizeBox>(); StandingBox->SetHeightOverride(205);
-    Box->AddChildToVerticalBox(StandingBox);
+    auto* StandingFrame=WidgetTree->ConstructWidget<UBorder>();
+    StandingFrame->SetBrush(MakeBox(FLinearColor(.004f,.009f,.019f,.96f),FLinearColor(.045f,.095f,.155f,1.f),5.f,1.f));
+    StandingFrame->SetPadding(FMargin(4)); StandingFrame->SetContent(StandingBox);
+    Box->AddChildToVerticalBox(StandingFrame)->SetPadding(FMargin(0,0,0,6));
     auto* ArtFit=WidgetTree->ConstructWidget<UScaleBox>();ArtFit->SetStretch(EStretch::ScaleToFit);
     StandingBox->AddChild(ArtFit); Standing=WidgetTree->ConstructWidget<UImage>();ArtFit->AddChild(Standing);
     Detail = Text(WidgetTree,TEXT("초상화를 선택하세요.")); Frame->AddChildToVerticalBox(Detail)->SetPadding(FMargin(0,6,0,0));
@@ -356,7 +376,9 @@ void UOVHeroWidget::Refresh()
     const bool Preparing=Scenario && Scenario->IsArenaPreparing();
     ArenaAssign->SetVisibility(Preparing?ESlateVisibility::Visible:ESlateVisibility::Collapsed);
     const auto* Def=Selected?Heroes->Definition(Selected->DefinitionId):nullptr;
-    StandingBox->SetVisibility(Def && Def->Standing?ESlateVisibility::Visible:ESlateVisibility::Collapsed);
+    const ESlateVisibility StandingVis=Def && Def->Standing?ESlateVisibility::Visible:ESlateVisibility::Collapsed;
+    StandingBox->SetVisibility(StandingVis);
+    if(UPanelWidget* StandingParent=StandingBox->GetParent())StandingParent->SetVisibility(StandingVis);
     if(Def && Def->Standing && Standing->GetBrush().GetResourceObject()!=Def->Standing)
     {
         FSlateBrush Brush;

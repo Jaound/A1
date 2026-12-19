@@ -7,6 +7,7 @@ class UOVWeaponVisualComponent;
 class USceneComponent;
 struct FOVWeaponMountDefinition;
 class USceneCaptureComponent2D;
+class UPointLightComponent;
 class UStaticMeshComponent;
 class UTextureRenderTarget2D;
 class UTexture2D;
@@ -39,6 +40,9 @@ private:
     UPROPERTY() TArray<TObjectPtr<UOVWeaponVisualComponent>> EquippedModels;
 
     UPROPERTY() TObjectPtr<USceneCaptureComponent2D> Capture;
+    UPROPERTY() TObjectPtr<UPointLightComponent> KeyLight;
+    UPROPERTY() TObjectPtr<UPointLightComponent> RimLight;
+    UPROPERTY() TObjectPtr<UPointLightComponent> FillLight;
     UPROPERTY() TObjectPtr<UTextureRenderTarget2D> Texture;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Mirrors;
     TArray<TWeakObjectPtr<UStaticMeshComponent>> Sources;
