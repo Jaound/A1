@@ -101,6 +101,7 @@ bool FOVCampaignPassageTest::RunTest(const FString&)
     TestFalse(TEXT("still charging"),M.bRetreated);
     M.Advance(1,6);
     TestTrue(TEXT("retreat"),M.bRetreated && M.FleetSector==5);
+    TestTrue(TEXT("Only training orders a beacon at the bypass"),M.Notice.Contains(TEXT("S2-G2")));
     TestTrue(TEXT("bypass"),M.Action("MapSector10",6) && M.Action("MapBeacon",6) && M.bBypassScouted);
     TestTrue(TEXT("singularity"),M.Action("MapSector7",7) && M.Action("MapGo",7));
     M.Advance(220,7);
@@ -290,6 +291,47 @@ bool FOVSolarisBranchTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVSolarisDiversionTest,"OrbitalVanguard.Campaign.Atlas.DiversionAndSupply",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+
+bool FOVSolarisDiversionTest::RunTest(const FString&)
+{
+    using FMap=FOVCampaignMap;
+    FMap M;
+    M.StartSandbox();
+    M.CoreTier=3;
+    M.bFinalUnlocked=false;
+    M.Stock=FVector(1000,200,0);
+    M.RaidSeconds=900;
+    M.FleetSector=7;
+    TestTrue(TEXT("Cygnus handover still targets the northern gate"),
+        M.Action("MapBreakthrough",9) && M.SelectedSector==FMap::AegisNorth);
+    TestTrue(TEXT("First liberate Vega"),M.Action("MapLogistics",9) && M.Action("MapGo",9));
+    M.Advance(180,9);
+    if (!TestTrue(TEXT("Vega battle"),M.FleetSector==FMap::Vega && M.Action("MapAttack",9))) return false;
+    M.ResolveBattle(true);
+    M.bAutoPause=false;
+    TestTrue(TEXT("Redirect via Cygnus rather than entering Aegis from Vega"),
+        M.Action("MapBreakthrough",9) && M.SelectedSector==FMap::Bypass && M.Action("MapGo",9));
+    M.Advance(180,9);
+    TestTrue(TEXT("The next hop crosses the supply line"),M.FleetSector==FMap::Bypass && !M.bFlanked &&
+        M.FrontGoal()==FMap::AegisNorth && M.SelectedSector==FMap::AegisNorth && M.Action("MapGo",9));
+    M.Advance(35,9);
+    TestTrue(TEXT("Cut reinforcements and target the blockade"),M.bFlanked && M.SelectedSector==FMap::Blockade &&
+        M.FrontGoal()==FMap::Blockade && M.Action("MapGo",9));
+    M.Advance(30,9);
+    if (!TestTrue(TEXT("Attack the blockade"),M.Action("MapConfirm",9) && M.Action("MapAttack",9))) return false;
+    M.ResolveBattle(true);
+    M.bAutoPause=false;
+    TestTrue(TEXT("Return to the liberated ore field"),M.SelectedSector==FMap::Vega && M.Action("MapGo",9));
+    M.Advance(180,9);
+    TestTrue(TEXT("Foundation still needs specialization"),M.Action("MapPost",9) && M.FrontGoal()==FMap::Vega);
+    TestTrue(TEXT("Mine still needs transport"),M.Action("MapMine",9) && M.FrontGoal()==FMap::Vega);
+    TestTrue(TEXT("Operating supply frees the industrial objective"),M.Action("MapShuttle",9) &&
+        M.FrontGoal()==FMap::Home && M.IsValid());
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVSolarisWingsTest,"OrbitalVanguard.Campaign.Atlas.WingHandoff",
     EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 
@@ -323,6 +365,53 @@ bool FOVSolarisWingsTest::RunTest(const FString&)
     TestTrue(TEXT("south combat"),Read.Action("MapConfirm",9) && Read.Action("MapAttack",9));
     Read.ResolveBattle(true);
     TestTrue(TEXT("pincer ready"),Read.Pincer() && Read.FrontGoal()==FMap::Omega && !Read.bJointAdvance);
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVSolarisWingRetreatTest,"OrbitalVanguard.Campaign.Atlas.SplitRetreat",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+
+bool FOVSolarisWingRetreatTest::RunTest(const FString&)
+{
+    using FMap=FOVCampaignMap;
+    FMap M;
+    auto Reload=[&M]()
+    {
+        TArray<uint8> Save;
+        FMemoryWriter Out(Save);
+        M.Serialize(Out);
+        M.SerializeFront(Out);
+        FMemoryReader In(Save);
+        FMap Read;
+        Read.bTwoWings=true;
+        Read.Serialize(In);
+        Read.SerializeFront(In);
+        if (Out.IsError() || In.IsError() || !In.AtEnd() || !Read.IsValid()) return false;
+        M=Read;
+        return true;
+    };
+    M.StartSandbox();
+    M.StartOmega();
+    TestTrue(TEXT("Joint jump"),M.Action("MapPincer",9));
+    M.Advance(65,9);
+    M.bAutoPause=false;
+    TestTrue(TEXT("Withdraw north only"),M.Action("MapConfirm",9) && M.Action("MapRetreat",9));
+    M.Advance(35,9);
+    TestTrue(TEXT("South is still pending after reload"),M.ReserveSector==FMap::SouthFort &&
+        !M.StoppedAtGate() && !M.Notice.Contains(TEXT("비콘")) && Reload());
+    TestTrue(TEXT("South requires its own confirmation"),M.Action("MapSouthWing",9) && M.StoppedAtGate() &&
+        M.ReturnGate==FMap::GatePeer(FMap::SouthFort) && M.bAutoPause && !M.bAcknowledged);
+    M.bAutoPause=false;
+    TestTrue(TEXT("Pending warning survives reload"),Reload() && !M.Action("MapAttack",9) && !M.Action("MapRetreat",9));
+    // A pre-fix save written after switching to the reserve had no return gate.
+    M.ReturnGate=INDEX_NONE;
+    M.bAcknowledged=true;
+    TestTrue(TEXT("Legacy pending wing restored"),Reload() && M.StoppedAtGate() && !M.bAcknowledged);
+    M.bAutoPause=false;
+    TestTrue(TEXT("Confirmed wing remains confirmed"),M.Action("MapConfirm",9) && Reload() && M.bAcknowledged);
+    TestTrue(TEXT("South can also withdraw"),M.Action("MapRetreat",9) && Reload() && M.bRetreating);
+    M.Advance(35,9);
+    TestTrue(TEXT("Both wings out of danger"),M.FleetSector==FMap::GatePeer(FMap::SouthFort) &&
+        !M.StoppedAtGate() && !M.Notice.Contains(TEXT("비콘")) && M.IsValid());
     return true;
 }
 #endif

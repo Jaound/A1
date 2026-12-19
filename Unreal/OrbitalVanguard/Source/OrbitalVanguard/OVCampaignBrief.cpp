@@ -60,7 +60,7 @@ const FOVTransmission& FOVCampaign::Brief() const
     if (At==Map.RaidTarget && At!=INDEX_NONE) return Raid;
     switch(At)
     {
-    case FMap::AegisNorth: return Bypass;
+    case FMap::Bypass: case FMap::AegisNorth: return Bypass;
     case FMap::Blockade: return Aegis;
     case FMap::Vega: return Vega;
     case FMap::Helix: return Helix;

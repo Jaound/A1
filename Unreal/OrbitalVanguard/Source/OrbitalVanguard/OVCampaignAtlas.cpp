@@ -484,7 +484,7 @@ int32 SOVCampaignAtlas::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlat
             else Pen.Text({R,291},State.Status(),12,Teal,ERole::Heading,305);
         }
         else if (bLocked) Pen.Text({R,291},TEXT("작전 진행 후 항로가 열립니다."),11,Dim);
-        else if (Stage==9 && At>=FMap::Omega && !M.bFinalUnlocked)
+        else if (Stage==9 && At>=FMap::Omega && !M.bFinalUnlocked && !(bLocal && M.RaidTarget==At && !Site.bHostile))
             Pen.Text({R,291},TEXT("봉쇄 해제 · 코어 IV · 초대형 조선소와 도크 필요"),11,Gold,ERole::Body,306);
         else if (bLocal && (Enemy || M.RaidTarget==At) && M.bDirector)
             Button(R,276,306,"MapAttack",TEXT("전술 교전 개시"),true,35,Red);

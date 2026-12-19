@@ -228,6 +228,19 @@ void FOVCampaignCombat::SetupEnvironment(AOVController& PC)
     }
 }
 
+namespace OVCampaignTactics
+{
+    // The same coordinates can contain an enemy fortress or a liberated outpost.
+    // Only a siege uses the 2 km perimeter and the original garrison.
+    static bool IsSiege(const FOVCampaignMap& Map, int32 Stage, int32 At)
+    {
+        if (Stage == 6) return true;
+        if (Stage != 9 || At < 0 || At >= FOVCampaignMap::Sectors || !Map.Sites[At].bHostile) return false;
+        return At == FOVCampaignMap::Blockade || At == FOVCampaignMap::Omega ||
+            At == FOVCampaignMap::Shipyard || At == FOVCampaignMap::NorthFort || At == FOVCampaignMap::SouthFort;
+    }
+}
+
 bool FOVCampaignCombat::Deploy(AOVController& PC)
 {
     if (Stage == 1)
@@ -287,7 +300,7 @@ bool FOVCampaignCombat::Deploy(AOVController& PC)
         if (Stage == 1) continue;
         const double Lane = (Index % 5 - 2) * 26000;
         FVector Point(-14500 - (Index / 5) * 31000, Lane, (Index % 3 - 1) * 10000);
-        if (Stage == 6 || (Stage == 9 && (Sector == 13 || Sector == 34 || Sector == FOVCampaignMap::Shipyard || Sector >= 38)))
+        if (OVCampaignTactics::IsSiege(Front,Stage,Sector))
         {
             // Each hull starts at two kilometres, including the rear rank.
             const double Angle = (Index % 9 - 4) * .16;
@@ -400,7 +413,7 @@ bool FOVCampaignCombat::SpawnWave(AOVController& PC)
         }
         return true;
     }
-    if (Stage == 6 || Sector == FOVCampaignMap::Blockade || Sector == FOVCampaignMap::Omega || Sector >= 38)
+    if (OVCampaignTactics::IsSiege(PC.Campaign->Map,Stage,Sector) && Sector != FOVCampaignMap::Shipyard)
     {
         const bool bFinal = Sector == FOVCampaignMap::Omega;
         SetFortress(PC,Enemy(bFinal ? TEXT("dreadnought") : TEXT("bastion"),0,0),bFinal);
@@ -426,7 +439,7 @@ bool FOVCampaignCombat::SpawnWave(AOVController& PC)
         }
         return Enemy(TEXT("corvette"),-1250,220) && Enemy(TEXT("corvette"),-1250,-220);
     }
-    if (Stage==9 && Sector==FOVCampaignMap::Flagship && !PC.Campaign->Map.bFlagshipDown)
+    if (Stage==9 && Sector==FOVCampaignMap::Flagship && PC.Campaign->Map.Sites[Sector].bHostile && !PC.Campaign->Map.bFlagshipDown)
     {
         Flagship=Enemy(TEXT("dreadnought"),1150,0);
         if (!Flagship.IsValid()) return false;
@@ -558,7 +571,8 @@ bool FOVCampaignCombat::Done(int32 Objective) const
     if (Stage == 1) return bCleared || (Objective == 0 && bSurveyed) || (Objective == 1 && bReached);
     if (Stage == 5) return bCleared && bRepaired;
     if (Stage == 7)
-        return Objective == 0 ? bSafeOrbit : Objective == 1 ? bLaunched && bWeakened : bCaptured && (!bStandalone || bEscaped);
+        return Objective == 0 ? bSafeOrbit || bCaptured : Objective == 1 ? bCaptured || (bLaunched && bWeakened) :
+            bCaptured && (!bStandalone || bEscaped);
     return bCleared;
 }
 

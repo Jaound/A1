@@ -522,7 +522,7 @@ void FOVCampaignCombat::Step(AOVController& PC, float GameDelta)
         bCleared = Fortress->Systems->bWrecked;
     if (Stage == 4 && Fortress.IsValid() && Fortress->Systems->bWrecked) bFailed = true;
     // SCN-04 can still be won with the prize after losing the escort.
-    const bool bBoardingRescue = Stage == 7 && bStandalone && bWeakened;
+    const bool bBoardingRescue = Stage == 7 && bStandalone && (bWeakened || bCaptured);
     if (bOmega && !CapitalShips)
         for (const auto& Weak : Parked)
             if (AOVShip* Ship=Weak.Get(); Alive(Ship) && (Ship->HullDefinitionId=="dreadnought" || Ship->HullDefinitionId=="battlecarrier"))

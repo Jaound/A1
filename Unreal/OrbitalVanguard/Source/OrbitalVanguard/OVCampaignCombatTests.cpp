@@ -175,6 +175,81 @@ bool FOVCampaignGravityTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVSolarisManualCaptureTest,"OrbitalVanguard.Campaign.Combat.ManualCapture",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+
+bool FOVSolarisManualCaptureTest::RunTest(const FString&)
+{
+    OVCampaignCombatTest::FScene Scene;
+    auto& PC=*Scene.PC;
+    auto& Combat=PC.Campaign->Combat;
+    PC.Campaign->Mode=TEXT("ScenarioCygnusBoarding");
+    PC.Campaign->Chapter=7;
+    if (!TestTrue(TEXT("Independent capture"),Combat.Start(PC,7,0))) return false;
+    for (AOVShip* Prize : PC.Ships)
+    {
+        if (Prize->bFriendly || Prize->HullDefinitionId!="dreadnought") continue;
+        // Inject the result of a manual interior operation, without CampLaunch.
+        Prize->Systems->FactionId=0;
+        Prize->Systems->bBridgeCaptured=true;
+        Prize->bFriendly=true;
+        Combat.Step(PC,0);
+        TestTrue(TEXT("Capture supersedes setup objectives"),Combat.Done(0) && Combat.Done(1) && !Combat.bLaunched);
+        TestFalse(TEXT("Extraction still required"),Combat.Done(2));
+        Prize->SetActorLocation(FVector(370000,0,0));
+        Combat.Step(PC,0);
+        TestTrue(TEXT("Only the prize reaching safety completes the operation"),Combat.Done(2));
+        return true;
+    }
+    AddError(TEXT("Missing flagship"));
+    return false;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVSolarisLiberatedGateTest,"OrbitalVanguard.Campaign.Combat.LiberatedGates",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+
+bool FOVSolarisLiberatedGateTest::RunTest(const FString&)
+{
+    using FMap=FOVCampaignMap;
+    for (int32 At : {FMap::Blockade,FMap::NorthFort,FMap::SouthFort,FMap::Shipyard})
+    {
+        OVCampaignCombatTest::FScene Scene;
+        auto& PC=*Scene.PC;
+        auto& Map=PC.Campaign->Map;
+        auto& Combat=PC.Campaign->Combat;
+        PC.Campaign->Chapter=9;
+        Map.bDirector=true;
+        Map.CoreTier=4;
+        Map.FleetSector=Map.SelectedSector=Map.RaidTarget=At;
+        if (At==FMap::Shipyard) Map.Sites[FMap::NorthFort].bHostile=false;
+        // Losing the supply link can close the offensive window while we are already here.
+        Map.bFinalUnlocked=false;
+        auto& Site=Map.Sites[At];
+        Site.bHostile=false;
+        Site.Post=FMap::EPost::Fort;
+        auto* Ship=Combat.Spawn(PC,TEXT("vector"),true,FVector::ZeroVector);
+        const FString Where=FMap::Title(At);
+        if (!TestNotNull(TEXT("Defender at ")+Where,Ship) ||
+            !TestTrue(TEXT("Start defense at ")+Where,Map.Action("MapAttack",9)) ||
+            !TestTrue(TEXT("Battle at ")+Where,Combat.Start(PC,9,0,Map.BattleSector))) return false;
+        TestTrue(TEXT("Defenders use local deployment"),Ship->GetActorLocation().Size()<100000.);
+        int32 Raiders=0;
+        for (AOVShip* Enemy : PC.Ships)
+        {
+            if (Enemy->bFriendly) continue;
+            ++Raiders;
+            TestTrue(TEXT("Only mobile attackers at an allied outpost"),Enemy->MoveSpeed>0);
+            Enemy->Systems->ForceWreckInstant();
+        }
+        Combat.Step(PC,.1f);
+        if (!TestTrue(TEXT("Attackers can be defeated"),Raiders>0 && Combat.Done(0))) return false;
+        Map.ResolveBattle(true);
+        TestTrue(TEXT("Defense preserves outpost and clears raid"),!Site.bHostile && Site.Post==FMap::EPost::Fort &&
+            Map.RaidTarget==INDEX_NONE && !Map.bFlagshipDown && !Map.bVictory);
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVCygnusRiskTest,"OrbitalVanguard.Campaign.Combat.CygnusRisk",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
