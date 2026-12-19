@@ -95,7 +95,7 @@ bool FOVCampaign::Begin(AOVController& PC,FName Name,const TArray<uint8>* Save)
 void FOVCampaign::Enter(AOVController& PC)
 {
     LastTransmission=FPlatformTime::Seconds();
-    bFolded=false;
+    bFolded=bBriefExpanded=false;
     Message.Reset();
     if(Chapter==7 && !Grants.Contains(TEXT("CoreIII")))
     {
@@ -253,6 +253,8 @@ void FOVCampaign::Tick(AOVController& PC,float Seconds)
     bWon|=Map.bVictory;
     if(bWon||bLost)
     {
+        // Do not carry a tactical order receipt into the result panel.
+        Message.Reset();
         ShowAtlas(PC,false);
         Industry.SetView(PC,false);
         PC.bSimulationPaused=true;
@@ -277,7 +279,12 @@ void FOVCampaign::Tick(AOVController& PC,float Seconds)
 bool FOVCampaign::Action(AOVController& PC,FName Key)
 {
     if(Key==TEXT("Primary")) Key=Primary();
-    if(Key==TEXT("Fold")) { bFolded=!bFolded; return true; }
+    if(Key=="Fold" || Key=="Expand")
+    {
+        bBriefExpanded=Key=="Expand";
+        bFolded=!bBriefExpanded;
+        return true;
+    }
     if(Key==TEXT("Save"))
     {
         if(Combat.bFailed || bLost || bWon)
@@ -403,7 +410,15 @@ bool AOVController::CampaignAction(FName Command)
         const FString SlotName=Command==TEXT("LoadActIII") ? FString(TEXT("AutoSave_CampaignAct3_Start")) :
             Command==TEXT("LoadActIIISample") ? FString(TEXT("OVSolarisAct3Sample")) :
             FOVCampaign::Slot(Command==TEXT("Load") || Command==TEXT("LoadBattle"),Command.ToString().EndsWith(TEXT("Battle")));
-        if(!FOVCampaign::Read(SlotName,PendingCampaignSave)) return false;
+        if(!FOVCampaign::Read(SlotName,PendingCampaignSave))
+        {
+            if(Campaign)
+            {
+                Campaign->Message=TEXT("기록을 열 수 없습니다. 전역 선택에서 다른 저장을 선택하세요.");
+                Campaign->MessageUntil=FPlatformTime::Seconds()+6.;
+            }
+            return false;
+        }
         FMemoryReader Check(PendingCampaignSave,true);
         FName Name;
         Check<<Name;
@@ -413,6 +428,11 @@ bool AOVController::CampaignAction(FName Command)
         const bool bResult=!Check.IsError() && FOVCampaign::IsMode(Name) &&
             (!bRetry || Name==Campaign->Mode) && StartPlayScenario(Name);
         PendingCampaignSave.Reset();
+        if(!bResult && Campaign)
+        {
+            Campaign->Message=TEXT("이 작전의 자동 저장이 없습니다. 전역 선택에서 기록을 확인하세요.");
+            Campaign->MessageUntil=FPlatformTime::Seconds()+6.;
+        }
         return bResult;
     }
     return Campaign && Campaign->Action(*this,Command);

@@ -121,7 +121,10 @@ void SOVCampaignAtlas::Execute(FName Command)
         Viewing=FMap::Locations[At].System;
         PC->CampaignAction(Select(At));
     };
-    if (Command=="Orders") { bOrders=!bOrders; return; }
+    if (Command=="Orders") { bOrders=!bOrders; bUpgrades=false; return; }
+    // Any explicit navigation returns to the sector inspector, including a wheel zoom.
+    if (Command=="Overview" || Command=="Locate" || Command=="Focus" || Command.ToString().StartsWith(TEXT("MapSector")))
+        bOrders=false;
     if (Command=="Overview") Viewing=INDEX_NONE;
     else if (Command=="Locate") Focus(Map.FleetSector);
     else if (Command=="Focus") Focus(Priority(State));
@@ -374,11 +377,27 @@ int32 SOVCampaignAtlas::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlat
     Button(W-144,17,123,"MapClose",TEXT("전술 화면  M"),true);
     if (!Overview) Button(24,85,118,"Overview",TEXT("은하 전역도"));
     else Pen.Text({27,101},TEXT("06  SYSTEMS    /    10  LANES"),10,Dim,ERole::Logo);
-    if (Stage==9 && !State.bStandalone && !M.StoppedAtGate()) Button(Dock-388,85,123,"Orders",bOrders?TEXT("구역 정보"):TEXT("작전 변경"),bOrders);
+    if (Stage==9 && !State.bStandalone && !M.StoppedAtGate() && !State.Combat.bActive) Button(Dock-388,85,123,"Orders",bOrders?TEXT("구역 정보"):TEXT("작전 변경"),bOrders);
     Button(Dock-251,85,104,"Locate",TEXT("함대 위치"));
     Button(Dock-140,85,119,"Focus",TEXT("목표 위치"),true);
-    Pen.Text({26,H-67},TEXT("CURRENT   /   작전 목표"),10,Gold,ERole::Heading);
-    Pen.Text({26,H-36},State.CurrentGoal(),14,Paper,ERole::Heading,Dock*.46);
+    Pen.Text({26,H-71},TEXT("CURRENT   /   작전 목표"),10,Gold,ERole::Heading);
+    Pen.Text({26,H-46},State.CurrentGoal(),14,Paper,ERole::Heading,Dock*.46);
+    const bool bChallenge=State.Mode=="ScenarioAegisBreach";
+    FString Hint=State.Brief().Orders;
+    if (M.InTransit())
+        Hint=(PC->bSimulationPaused?FString(TEXT("Space로 재개   /   ")):FString())+
+            TEXT("목적지   ")+FMap::Title(M.Destination);
+    else if (M.StoppedAtGate())
+        Hint=!M.bAcknowledged ? TEXT("오른쪽에서 경보를 확인하세요.") :
+            bChallenge ? TEXT("전술 화면으로 돌아가 봉쇄 요새를 공격하세요.") :
+            M.bDirector ? TEXT("관문에서 교전하거나 출발지로 후퇴하세요.") :
+            TEXT("긴급 후퇴를 누른 뒤 Space로 도약 충전을 재개하세요.");
+    else if (State.Combat.bActive && Stage==9)
+        Hint=TEXT("전술 화면으로 돌아가 함대를 지휘하세요.");
+    else if (bChallenge)
+        Hint=Stage==9 ? TEXT("S3-C로 이동해 전초기지를 건설하세요.") :
+            TEXT("S3-G1로 진입하거나 시그너스를 경유해 증원을 끊으세요.");
+    Pen.Text({26,H-20},Hint,11,Dim,ERole::Body,Dock*.48);
     if (M.InTransit())
     {
         const double X=Dock*.53,D=Dock-X-27;
@@ -387,8 +406,7 @@ int32 SOVCampaignAtlas::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlat
             *FMap::Title(M.TransitTo),FMath::CeilToFloat(M.Remaining)),12,Teal,ERole::Heading,D);
         Pen.Bar({X,H-44},{D,3},Edge,11);
         Pen.Bar({X,H-44},{D*(1.-M.Remaining/M.LegSeconds),3},Teal,12);
-        Pen.Text({X,H-23},PC->bSimulationPaused ? TEXT("시간 정지  /  Space 키로 항해를 재개하세요.") :
-            FString(TEXT("최종 목적지   ")) + FMap::Title(M.Destination),10,PC->bSimulationPaused?Gold:Dim);
+        Pen.Text({X,H-23},M.Notice,11,Paper,ERole::Body,D);
     }
     else
     {
@@ -435,7 +453,6 @@ int32 SOVCampaignAtlas::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlat
 
     const bool bLocal=At==Current && !M.InTransit();
     const bool bLocked=!FMap::Accessible(At,Stage) && !(M.bAegisChallenge && At==FMap::AegisNorth);
-    const bool bChallenge=State.Mode=="ScenarioAegisBreach";
     const bool bFort=Site.Post==FMap::EPost::Fort;
     const bool bOpen=Stage>=8;
     if (Stage==9 && State.Combat.bActive)
@@ -538,10 +555,14 @@ int32 SOVCampaignAtlas::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlat
                 else
                 {
                     const float Period=M.ShuttlePeriod(At);
-                    Pen.Text({R,343},FString::Printf(TEXT("셔틀 하역까지 %.0f초"),Period-Site.ShuttleSeconds),13,Teal,ERole::Heading);
+                    const bool bHeld=At==M.RaidTarget && M.Policy!=FMap::EConvoy::Escort;
+                    const float SecondsLeft=FMath::Max(0.f,Period-Site.ShuttleSeconds);
+                    Pen.Text({R,343},bHeld ? FString(TEXT("습격 중  /  셔틀 대기")) :
+                        FString::Printf(TEXT("셔틀 하역까지 %d초"),FMath::CeilToInt(SecondsLeft)),13,bHeld?Gold:Teal,ERole::Heading);
                     Pen.Bar({R,369},{306,3},Edge,11);
-                    Pen.Bar({R,369},{306*Site.ShuttleSeconds/Period,3},Teal,12);
-                    Pen.Text({R,398},TEXT("본기지 보급 회랑   /   운항 시간 −25%"),11,Dim);
+                    Pen.Bar({R,369},{306*FMath::Clamp(Site.ShuttleSeconds/Period,0.f,1.f),3},bHeld?Gold:Teal,12);
+                    Pen.Text({R,398},bHeld ? FString(TEXT("습격을 격퇴하거나 호위 강행을 선택하세요.")) :
+                        FString::Printf(TEXT("보급 회랑   /   왕복 %.1f초"),Period),11,Dim,ERole::Body,306);
                 }
             }
             if (bFort)
@@ -578,12 +599,6 @@ int32 SOVCampaignAtlas::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlat
                 else Pen.Text({R,375},TEXT("함대가 도착하면 설비를 변경할 수 있습니다."),10,Dim,ERole::Body,305);
             }
         }
-        if (bChallenge)
-        {
-            const int32 Left=FMath::Max(0,FMath::CeilToInt(1800.-PC->SimulationSeconds));
-            Pen.Text({R,H-108},TEXT("작전 시한까지"),11,Dim);
-            Pen.Text({R,H-74},FString::Printf(TEXT("%02d:%02d"),Left/60,Left%60),19,Left<120?Red:Gold,ERole::Numeric);
-        }
         if (Stage>=4 && !bChallenge && !M.bTwoWings)
         {
             Pen.Text({R,H-154},TEXT("수송 방침"),11,Stage==4 && State.Objective==2 ? Gold : Dim,ERole::Heading);
@@ -597,6 +612,12 @@ int32 SOVCampaignAtlas::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlat
             }
             else Pen.Text({R,H-75},TEXT("대기 시 운항 중단 · 호위 시 일부 손실"),11,Dim,ERole::Body,304);
         }
+    }
+    if (bChallenge)
+    {
+        const int32 Left=FMath::Max(0,FMath::CeilToInt(1800.-PC->SimulationSeconds));
+        Pen.Text({R,H-108},TEXT("작전 시한까지"),11,Dim);
+        Pen.Text({R,H-74},FString::Printf(TEXT("%02d:%02d"),Left/60,Left%60),19,Left<=120?Red:Gold,ERole::Numeric);
     }
     Pen.Bar({R,H-43},{306,1},Edge,11);
     Pen.Text({R,H-22},FString(TEXT("작전 지점    /    "))+FMap::Title(Goal),11,Gold,ERole::Heading,306);

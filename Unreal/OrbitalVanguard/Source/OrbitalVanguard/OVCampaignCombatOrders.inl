@@ -272,6 +272,13 @@ void FOVCampaignCombat::NavigateOrbit(AOVController& PC, float Delta)
 bool FOVCampaignCombat::SendTeam(AOVController& PC)
 {
     if (!bWeakened || !Flagship.IsValid()) return false;
+    if (SuspendedApproach.IsValid())
+    {
+        const bool bResumed=PC.Transport->ResumeApproach(SuspendedApproach.Get());
+        PC.Campaign->Message=PC.Transport->LastMessage;
+        if (bResumed) SuspendedApproach.Reset();
+        return bResumed;
+    }
     if (bStandalone && bBoarding) return true;
     bool bInbound = false;
     for (auto& Weak : Deployed)
@@ -365,13 +372,18 @@ void FOVCampaignCombat::ObserveBoarding(AOVController& PC)
             }
     }
     const auto Onboard = PC.Interior->GetUnitsOnShip(Target,0);
-    if (bStandalone && Onboard.IsEmpty())
+    SuspendedApproach.Reset();
+    if (Onboard.IsEmpty())
     {
-        if (bBoarding && !PC.Transport->Shuttles.ContainsByPredicate([Target](const auto& S)
-            {
-                return S.Target == Target && S.FactionId == 0 &&
-                    (S.State == EOVShuttleState::Approaching || S.State == EOVShuttleState::Docking);
-            }))
+        bool bInFlight=false;
+        for (const auto& Shuttle : PC.Transport->Shuttles)
+        {
+            if (Shuttle.Target!=Target || Shuttle.FactionId!=0 || !Alive(Shuttle.Ship.Get()) ||
+                (Shuttle.State!=EOVShuttleState::Approaching && Shuttle.State!=EOVShuttleState::Docking)) continue;
+            bInFlight=true;
+            if (Shuttle.bManualSuspended) SuspendedApproach=Shuttle.Ship;
+        }
+        if (bBoarding && !bInFlight)
         {
             bLanded = bBoarding = false;
             PC.Campaign->Message = TEXT("진입 중단 · 남은 강습선에 돌입 명령을 내리세요.");
@@ -390,6 +402,8 @@ void FOVCampaignCombat::ObserveBoarding(AOVController& PC)
     else if (!bWeakened)
         Report = FString::Printf(TEXT("기함 쉴드 %.0f%% · 방공 %d / %d%s"),Shield*100,Online,Total,
             bStandalone ? TEXT(" · 2문 이하로 제압") : TEXT(""));
+    else if (SuspendedApproach.IsValid())
+        Report = TEXT("수동 조종으로 접근 중지 · 접안 재개를 누르세요.");
     else if (bQueued)
         Report = TEXT("강습 예약 · 1,150 m 이내 진입 시 자동 투입");
     else if (!bLanded)
@@ -636,6 +650,7 @@ FString FOVCampaignCombat::Caption(FName Name) const
     if (Name == TEXT("CampBoard"))
     {
         if (bCaptured) return TEXT("나포함 탈출");
+        if (SuspendedApproach.IsValid()) return TEXT("접안 재개");
         if (bQueued) return TEXT("강습선 접근 중");
         if (bLanded) return bLifeDisabled ? TEXT("함교 점령") : TEXT("생명 유지실 공작");
         return bBoarding ? TEXT("접안 진행 중") : TEXT("강습선 돌입");

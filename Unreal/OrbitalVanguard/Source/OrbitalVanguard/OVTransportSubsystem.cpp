@@ -507,6 +507,21 @@ bool UOVTransportSubsystem::SuspendShuttle(AOVShip* Ship)
     return true;
 }
 
+bool UOVTransportSubsystem::ResumeApproach(AOVShip* Ship)
+{
+    auto* Shuttle=Shuttles.FindByPredicate([Ship](const FOVShuttleRecord& S){ return S.Ship==Ship; });
+    if (!bEnabled || !Shuttle || !Shuttle->bManualSuspended || !Usable(Ship) ||
+        !Usable(Shuttle->Target.Get()) || Ship->Systems->FactionId!=Shuttle->FactionId ||
+        (Shuttle->State!=EOVShuttleState::Approaching && Shuttle->State!=EOVShuttleState::Docking))
+    { LastMessage=TEXT("재개 불가 · 강습선과 목표 함선을 확인하세요."); return false; }
+    if (!Ship->Systems->CanCommand() || !Ship->Systems->CanMove() || Ship->bFTLCharging)
+    { LastMessage=TEXT("강습선의 함교·엔진과 도약 상태를 확인하세요."); return false; }
+    // Keep the embarked roster and target. AdvanceShuttle still checks shields and docking conditions.
+    Shuttle->bManualSuspended=false;
+    Shuttle->Reason=LastMessage=TEXT("강습선 접근 재개");
+    return true;
+}
+
 bool UOVTransportSubsystem::RecallShuttle(AOVShip* Ship)
 {
     FOVShuttleRecord* Shuttle = Shuttles.FindByPredicate([Ship](const FOVShuttleRecord& S) { return S.Ship == Ship; });

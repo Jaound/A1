@@ -180,6 +180,10 @@ bool FOVTransportShuttleTest::RunTest(const FString&)
     Shuttle->StopMovement(); R.Drive(Shuttle, .5f);
     TestTrue(TEXT("Persistent manual Hold remains stopped while transport is suspended"), Shuttle->bHold && !Shuttle->bHasDestination);
     TestEqual(TEXT("Manual suspension preserves actual embarked passengers"), R.Transport->CountState(EOVPassengerState::InShuttle), 10);
+    TestTrue(TEXT("Resume the same approach"), R.Transport->ResumeApproach(Shuttle));
+    TestFalse(TEXT("Running approach cannot be restarted"), R.Transport->ResumeApproach(Shuttle));
+    TestEqual(TEXT("Resume never re-embarks personnel"), R.Transport->CountState(EOVPassengerState::InShuttle), 10);
+    TestTrue(TEXT("Suspend again for recall"), R.Transport->SuspendShuttle(Shuttle));
     TestTrue(TEXT("Explicit recall resumes suspended transport"), R.Transport->RecallShuttle(Shuttle));
     TestFalse(TEXT("Recall clears manual suspension"), R.Transport->Shuttles[0].bManualSuspended);
     R.Drive(Shuttle, 20);

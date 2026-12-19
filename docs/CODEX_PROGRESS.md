@@ -980,3 +980,15 @@ SSD 작업본의 시작 커밋은 `e8bb100`이다. 기존 HUD·프리뷰·설정
 - OVCampaignCombat, Orders, Map, Atlas에서 점령한 관문·조선소를 방어할 때 적 요새와 공성 배치를 재사용하지 않게 했다. 수동 나포 시 이전 목표로 돌아가지 않고 독립 작전의 3.6 km 탈출 조건은 유지한다.
 - 새 검사 포함 25/26에서 조선소 소유와 관문 상태가 양립하지 않던 검사 구성을 발견했다. 관문 개방을 반영하고 이미 도착한 함대가 초대형 지원망 단절 중에도 방어할 수 있도록 보완했다. 재빌드 및 해당 검사 1/1 성공. 전체 회귀는 3회차에서 재실행한다.
 - PIE Front 31/31, Pursuit 35/35 성공. 1회차에서 생성한 3막 인계본을 사용해 봉쇄 해제, 독립 아이기스 S3-C 점령, 독립 오메가 성채 격파와 정규 전역 항복 유도를 확인했다. 독립 오메가와 정규 전역은 별도 플레이 경로다.
+
+#### 3회차 · 조작 안내와 명령 복구
+
+- OVCampaign, Atlas, OVHUDCampaign에서 축소한 브리핑을 다시 펼치고, 지도 이동 시 이전 명령을 정리하고, 일시정지·이동·차단 상태와 실패 이유를 구분하도록 수정했다. 전투 종료 시 남은 명령 메시지를 정리한다.
+- OVCampaignCombat, Orders, OVTransportSubsystem에서 수동 조종 중인 강습선에 접안 재개를 제공한다. 같은 기체·인원·표적을 유지하며 함교와 엔진, 기존 쉴드 검사를 적용한다. OVCampaignCombatTests, OVTransportTests, Tools/ValidateSolaris.py에 회귀 검사를 추가했다.
+- Build3 Win64 Development Editor 통과. 전체 자동 검사와 전역지도 렌더 검증, Windows 게임 빌드를 진행 중이다. 이전 두 회차 커밋은 912a57b, 9a582fc이다.
+
+#### 3회차 완료 · 로컬 인수 결과
+
+- Win64 Development Editor·Game 성공. 전체 자동 199/199 중 캠페인 27개는 경고 없이 통과했다. 타 영역의 50개는 경고 동반 성공이다. PIE 도입·인계 72/72, 강습 직전 복원 11/11, 독립 나포 및 탈출 7/7, D3D12 전역지도·봉쇄·브리핑 10/10을 확인했다.
+- Windows Development 패키징과 실행 파일 해시 대조에 성공했다. 시험 패키지는 `I:/2026_2/GDD/OrbitalVanguard-Playtests/Solaris-Review3/Windows/Solaris.cmd`로 실행한다. 패키지의 1920×1080 전역 사령부에서 3막부터 실습 항목을 확인했다. 4096 MiB 레이 트레이싱 지오메트리 예산은 이 PC용 실행 인수로만 적용했다.
+- [검증 범위와 명령](validation/Solaris/Review.md)과 [검사 결과](validation/Solaris/ReviewChecks.json)를 기록했다. 실제 마우스·키보드 전역 완주와 저사양 PC 검증은 남았다. 이후 전장 HUD를 다룰 때 밀집한 잔해의 함명 중첩을 확인한다. 기존 로컬 설정과 Build 폴더는 보존했다. 세 회차 변경은 로컬에 기록했다.

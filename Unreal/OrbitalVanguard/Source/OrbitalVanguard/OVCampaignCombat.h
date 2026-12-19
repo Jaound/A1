@@ -40,6 +40,7 @@ private:
     float Elapsed = 0, UntilDecision = 0, HarassSeconds = 0, OrbitSeconds = 0;
     FVector InitialCamera = FVector::ZeroVector;
     TWeakObjectPtr<AOVShip> Fortress, Flagship, AirDefense, Harasser, RepairTarget;
+    TWeakObjectPtr<AOVShip> SuspendedApproach; // Derived from the live transport manifest.
     TArray<TWeakObjectPtr<AOVShip>> Deployed;
     TArray<TWeakObjectPtr<AOVShip>> Parked;
     TArray<uint8> Retry;

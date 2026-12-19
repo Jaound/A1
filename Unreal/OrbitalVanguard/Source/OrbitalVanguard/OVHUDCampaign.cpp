@@ -86,14 +86,14 @@ bool AOVHUD::HandleCampaignAction(FName Name)
         if(Name==TEXT("PauseRestart"))
         {
             TogglePauseMenu();
-            if(!PC->CampaignAction(PC->Campaign->bStandalone ? TEXT("ResumeBattle") : TEXT("Resume")) && PC->Campaign)
-                PC->Campaign->Message=TEXT("복원 가능한 자동 저장이 없습니다.");
+            PC->CampaignAction(PC->Campaign->bStandalone ? TEXT("ResumeBattle") : TEXT("Resume"));
             return true;
         }
         return false;
     }
     if(Name==TEXT("SolarPrimary")) PC->CampaignAction(TEXT("Primary"));
     else if(Name==TEXT("SolarFold")) PC->CampaignAction(TEXT("Fold"));
+    else if(Name==TEXT("SolarExpand")) PC->CampaignAction(TEXT("Expand"));
     else if(Name==TEXT("SolarResume")) PC->Action(TEXT("Pause"));
     else if(Name==TEXT("SolarIndustry")) PC->CampaignAction(TEXT("Industry"));
     else if(Name==TEXT("SolarDebrief")) return true;
@@ -116,7 +116,7 @@ void AOVHUD::DrawCampaignOrders()
     const double Now=FPlatformTime::Seconds();
     const FLinearColor Brass(1,.63f,.23f),White(.89f,.94f,1),Silver(.53f,.71f,.80f),Aqua(.22f,.82f,.94f);
     const float W=ViewportPixels.X/UIScale, H=ViewportPixels.Y/UIScale;
-    const bool Compact=!Result && (C.bFolded || H<555 || bDetailsOpen || bInteriorOpen || bHeroPanelOpen);
+    const bool Compact=!Result && C.CompactBrief(H<555 || bDetailsOpen || bInteriorOpen || bHeroPanelOpen);
     const float Width=FMath::Min(Result?652.f:463.f,W-20);
     const float X=Result?(W-Width)*.5f:10, Y=Result?(H-307.f)*.5f:64;
     const int32 Seconds=FMath::Max(0,FMath::FloorToInt32(PC->SimulationSeconds));
@@ -157,7 +157,9 @@ void AOVHUD::DrawCampaignOrders()
         const int32 Officer=C.Mode==TEXT("ScenarioCygnusBoarding")?2:0;
         if(CampaignPortraits) DrawTexture(CampaignPortraits,X+18,Y+119,58,58,Officer/3.f,0,1.f/3,1);
         Line(Names[Officer],86,125,Width-105,Aqua,EOVTextRole::Button);
-        Line(Debrief(C,PC->SimulationSeconds),86,150,Width-102,White,EOVTextRole::Body,.94f);
+        const bool bRetryNotice=!C.Message.IsEmpty() && Now<C.MessageUntil;
+        Line(bRetryNotice?C.Message:Debrief(C,PC->SimulationSeconds),86,150,Width-102,
+            bRetryNotice?Brass:White,EOVTextRole::Body,.94f);
         DrawRect(FLinearColor(.09f,.17f,.22f),X+18,Y+191,Width-36,1);
         Line(TEXT("작전 시간"),18,204,110,Silver);
         Line(FString::Printf(TEXT("%02d:%02d:%02d"),Seconds/3600,(Seconds/60)%60,Seconds%60),18,226,110,White,EOVTextRole::Numeric);
@@ -174,20 +176,23 @@ void AOVHUD::DrawCampaignOrders()
     const float Bottom=Compact?39.f:Late?241.f:204.f;
     DrawRect(FLinearColor(.004f,.012f,.023f,.955f),X,Y,Width,Bottom);
     DrawRect(Brass,X,Y,3,Bottom);
+    const bool Deadline=C.Mode==TEXT("ScenarioAegisBreach");
+    const int32 Remaining=FMath::Max(0,1800-Seconds);
     if(Compact)
     {
-        Line(C.CurrentGoal(),12,8,Width-231,White,EOVTextRole::Heading);
+        if(Deadline)
+            Line(FString::Printf(TEXT("%02d:%02d"),Remaining/60,Remaining%60),12,9,58,
+                Remaining<=120?FLinearColor(1,.38f,.25f):Aqua,EOVTextRole::Numeric);
+        Line(C.CurrentGoal(),Deadline?71:12,8,Width-(Deadline?290:231),White,EOVTextRole::Heading);
         Command(TEXT("SolarPrimary"),C.Caption(),Width-212,5,153,true);
-        Command(TEXT("SolarFold"),TEXT("펼침"),Width-54,5,48);
+        Command(TEXT("SolarExpand"),TEXT("펼침"),Width-54,5,48);
         return;
     }
     const FString Act=(C.bStandalone || Late)?Front(C):
         FString::Printf(TEXT("제 %02d 장    /    %s     %d · %d"),C.Chapter,FOVCampaign::Heading(C.Chapter),C.Objective+1,C.Chapter==8?2:3);
-    const bool Deadline=C.Mode==TEXT("ScenarioAegisBreach");
     Line(Act,15,9,Width-(Deadline?198.f:85.f),Brass,EOVTextRole::Button);
     if(Deadline)
     {
-        const int32 Remaining=FMath::Max(0,1800-Seconds);
         Line(FString::Printf(TEXT("남은 시간 %02d:%02d"),Remaining/60,Remaining%60),Width-191,9,128,
              Remaining<=120?FLinearColor(1,.38f,.25f):Aqua,EOVTextRole::Numeric);
     }

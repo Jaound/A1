@@ -14,6 +14,7 @@ editor = u.get_editor_subsystem(u.UnrealEditorSubsystem)
 front = "-OVSolarisFront" in cmd
 report = {"checks": [], "runs": []}
 reports = (
+    ("-OVReviewUI", "Interface.json"),
     ("-OVSolarisSample", "Sample.json"),
     ("-OVPursuitFinish", "Finish.json"),
     ("-OVSolarisPursuit", "Pursuit.json"),
@@ -100,6 +101,29 @@ def play():
         check(mode+" active",state()[0]==mode)
     u.WidgetLibrary.set_focus_to_game_viewport()
     for i in range(5):yield
+    if "-OVReviewUI" in cmd:
+        order("LoadActIII")
+        atlas()
+        check("Open Act III atlas",where()==(9,0) and state()[6]=="1")
+        order("MapBreakthrough","MapSector14","MapGo")
+        check("Route ready while paused",pc.simulation_paused and state()[29]=="1")
+        order("MapStop")
+        record()
+        check("Stop at next sector receipt","항해를 마칩니다" in state()[13])
+        yield from photo("Review-Transit")
+        close()
+        order("Fold")
+        yield from photo("Review-Compact")
+        order("Expand")
+        yield from photo("Review-Brief")
+        test_mode("ScenarioAegisBreach")
+        jump(13,65)
+        check("Interdiction holds until confirmed",pc.simulation_paused and state()[21]=="1")
+        yield from photo("Review-Interdict")
+        order("MapConfirm")
+        pc.step_simulation(.1)
+        check("Aegis siege opens",state()[7]=="1")
+        return
     if "-OVSoloCapture" in cmd:
         test_mode("ScenarioCygnusBoarding")
         order("CampOrbit")
@@ -466,9 +490,15 @@ def play():
     check("reload act III",act("Resume") and where()==(9,0))
     bookmark=out/"SaveGames"/"AutoSave_CampaignAct3_Start.sav"
     original=bookmark.read_bytes()
-    order("MapBreakthrough","Save","Load")
-    check("late manual save preserves guided operation",state()[0]=="CampaignGuided" and state()[14]=="14")
-    check("handover bookmark remains stable",bookmark.read_bytes()==original)
+    # Keep the early checkpoint usable by -OVResumeBoarding.
+    manual=out/"SaveGames"/"OVSolarisManual.sav"
+    boarding=manual.read_bytes()
+    try:
+        order("MapBreakthrough","Save","Load")
+        check("late manual save preserves guided operation",state()[0]=="CampaignGuided" and state()[14]=="14")
+        check("handover bookmark remains stable",bookmark.read_bytes()==original)
+    finally:
+        manual.write_bytes(boarding)
     order("LoadActIII")
     check("handover restores earlier Helix directive",state()[14]=="27" and pc.simulation_paused)
     check("regression",pc.start_play_scenario("BaseTrial") and pc.campaign_report()=="Idle")

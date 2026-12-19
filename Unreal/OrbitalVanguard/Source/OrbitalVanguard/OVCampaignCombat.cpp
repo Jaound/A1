@@ -561,6 +561,7 @@ void FOVCampaignCombat::End(AOVController& PC)
     AirDefense.Reset();
     Fortress.Reset();
     RepairTarget.Reset();
+    SuspendedApproach.Reset();
     Retry.Reset();
 }
 

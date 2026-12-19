@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "OVCampaign.h"
+#include "OVCampaignAtlas.h"
 #include "OVBasePresentation.h"
 #include "OVCalibration.h"
 #include "OVCarrierSubsystem.h"
@@ -172,6 +173,41 @@ bool FOVCampaignGravityTest::RunTest(const FString&)
     Scout->SetActorLocation({175000,0,0});
     C.Step(PC,.1f);
     TestTrue(TEXT("event horizon wreck"),Scout->Systems->bWrecked);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVCampaignInterfaceTest,"OrbitalVanguard.Campaign.Interface.OrdersAndBriefing",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+
+bool FOVCampaignInterfaceTest::RunTest(const FString&)
+{
+    OVCampaignCombatTest::FScene Scene;
+    auto& PC=*Scene.PC;
+    auto& Session=*PC.Campaign;
+    Session.Chapter=9;
+    Session.Map.StartSandbox();
+    TestTrue(TEXT("Overlapping panel initially condenses the briefing"),Session.CompactBrief(true));
+    PC.CampaignAction("Expand");
+    TestFalse(TEXT("Expand overrides automatic folding"),Session.CompactBrief(true));
+    PC.CampaignAction("Fold");
+    TestTrue(TEXT("Manual fold remains in a large viewport"),Session.CompactBrief(false));
+    Session.bMapOpen=true;
+    const auto Atlas=SNew(SOVCampaignAtlas).Controller(&PC);
+    for (const FName Pick : {FName("Focus"),FName("Locate"),FName("MapSector20"),FName("Overview")})
+    {
+        Atlas->Execute("Orders");
+        TestTrue(TEXT("Orders panel opened"),Atlas->bOrders);
+        Atlas->Execute(Pick);
+        TestFalse(TEXT("Navigation leaves orders panel"),Atlas->bOrders);
+        if (Pick=="Overview") TestEqual(TEXT("Galaxy overview"),Atlas->Viewing,INDEX_NONE);
+        else
+        {
+            const int32 Goal=Pick=="Focus" ? Session.GoalSector() : Pick=="Locate" ? Session.Map.FleetSector : 20;
+            TestEqual(TEXT("Inspector follows click"),Session.Map.SelectedSector,Goal);
+            TestEqual(TEXT("Sector and map agree"),Atlas->Viewing,int32(FOVCampaignMap::Locations[Goal].System));
+        }
+    }
+    Session.bMapOpen=false;
     return true;
 }
 
@@ -665,17 +701,30 @@ bool FOVCampaignBoardTest::RunTest(const FString&)
     PC.Campaign->Chapter = 7;
     if (!C.Spawn(PC,TEXT("bastion"),true,FVector::ZeroVector) || !C.Spawn(PC,TEXT("vector"),true,FVector::ZeroVector)) return false;
     if (!TestTrue(TEXT("C07 encounter"),C.Start(PC,7,0))) return false;
+    bool bResumed=false;
     C.Action(PC,TEXT("CampOrbit"));
     PC.bSimulationPaused = false;
     for (int32 I=0; I<3600 && !C.Done(2) && !C.bFailed; ++I)
     {
         if (C.Done(0) && !C.bLaunched) C.Action(PC,TEXT("CampLaunch"));
-        if (C.Done(1) && I%16==0) C.Action(PC,TEXT("CampBoard"));
+        if (C.Done(1) && I%16==0 && C.Action(PC,TEXT("CampBoard")) && !bResumed)
+        {
+            for (const auto& Shuttle : PC.Transport->Shuttles)
+                if (Shuttle.State==EOVShuttleState::Approaching && PC.Transport->SuspendShuttle(Shuttle.Ship.Get()))
+                {
+                    const auto Passengers=Shuttle.PassengerIds;
+                    C.Step(PC,0);
+                    TestTrue(TEXT("Recovery action visible"),C.Caption("CampBoard")==TEXT("접안 재개"));
+                    bResumed=C.Action(PC,"CampBoard") && !Shuttle.bManualSuspended && Passengers==Shuttle.PassengerIds;
+                    break;
+                }
+        }
         C.Step(PC,.25f);
         PC.Combat->Simulate(.25f);
     }
     TestTrue(TEXT("Safe orbit"),C.Done(0));
     TestTrue(TEXT("Wing and defenses · ") + C.Status(),C.Done(1));
+    TestTrue(TEXT("Approach resumed with the original team"),bResumed);
     TestTrue(TEXT("Shuttle delivered"),C.bLanded);
     TestTrue(TEXT("Bridge secured · ") + C.Status(),C.Done(2));
     return true;

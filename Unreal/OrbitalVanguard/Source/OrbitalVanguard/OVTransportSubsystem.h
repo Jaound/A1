@@ -153,6 +153,7 @@ public:
     bool CanDispatchCrew(AOVShip* Ship,AOVShip* Target,const TArray<int32>& Ids);
     UFUNCTION(BlueprintCallable) bool DispatchShuttle(AOVShip* Ship, AOVShip* Target, const TArray<int32>& PassengerIds);
     UFUNCTION(BlueprintCallable) bool SuspendShuttle(AOVShip* Ship);
+    bool ResumeApproach(AOVShip* Ship);
     UFUNCTION(BlueprintCallable) bool RecallShuttle(AOVShip* Ship);
     UFUNCTION(BlueprintCallable) void Simulate(float GameDelta);
     UFUNCTION(BlueprintPure) FOVPassengerToken GetPerson(int32 PersonId) const;

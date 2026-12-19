@@ -29,6 +29,9 @@ struct FOVCampaign
     FOVCampaignMap Map;
     bool bMapOpen = false;
     bool bFolded = false;
+    // A player can expand an automatically condensed briefing for this objective.
+    bool bBriefExpanded = false;
+    bool CompactBrief(bool bCrowded) const { return bFolded || (bCrowded && !bBriefExpanded); }
     bool bHandover = false;
     bool bWon = false;
     bool bLost = false;

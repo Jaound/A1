@@ -25,6 +25,7 @@ public:
     virtual bool SupportsKeyboardFocus() const override { return true; }
 
 private:
+    friend class FOVCampaignInterfaceTest;
     TWeakObjectPtr<AOVController> Controller;
     TSharedPtr<FOVAtlasArtwork> Artwork;
     struct FTarget { FBox2D Box; FName Command; };
