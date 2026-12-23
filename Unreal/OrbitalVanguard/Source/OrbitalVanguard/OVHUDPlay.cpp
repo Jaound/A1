@@ -2,6 +2,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/Texture2D.h"
 #include "OVHUD.h"
+#include "OVWorldLabelLayout.h"
 #include "OVCalibration.h"
 #include "OVController.h"
 #include "OVPlayScenarioSubsystem.h"
@@ -761,31 +762,64 @@ void AOVHUD::DrawWorldIndicators()
   const FVector2D Tail=FMath::Lerp(A,B,double(Age*Age)), Head=FMath::Lerp(A,B,double(FMath::Min(1.f,.22f+Age*2)));
   DrawLine(Tail.X,Tail.Y,Head.X,Head.Y,FLinearColor(.15f,.6f,1.f,1-Age),9*(1-Age));DrawLine(Tail.X,Tail.Y,Head.X,Head.Y,FLinearColor(.85f,.96f,1,1-Age),3*(1-Age));
  }
- TArray<int32,TInlineAllocator<32>> ShipOrder;
- for(int32 I=0;I<PC->Ships.Num();++I) ShipOrder.Add(I);
- ShipOrder.StableSort([&](int32 A,int32 B){
-  auto Rank=[&](int32 Idx){
-   AOVShip* S=PC->Ships[Idx];
-   if(!IsValid(S)) return 99;
-   if(S==PC->Selected) return 0;
-   if(PC->Selection.Contains(S)) return 1;
-   if(PC->Selected && PC->Selected->AttackTarget==S) return 2;
-   float Rem=0.f; if(PC->IsShipInDeathThroe(S,Rem)) return 3;
-   return S->bFriendly?4:5;
-  };
-  return Rank(A)<Rank(B);
- });
- TArray<FBox2D,TInlineAllocator<32>> PlacedLabels;
- const float LogicalW=Canvas->SizeX/UIScale, LogicalH=Canvas->SizeY/UIScale;
- for(int32 I : ShipOrder) {
-  AOVShip* Ship=PC->Ships[I]; if(!IsValid(Ship)||Ship->HangarHost.IsValid()||(PC->Combat&&PC->Combat->bEnabled&&PC->Combat->IsDeparted(Ship)))continue;
-  if(PC->IsShipVanished(Ship))continue;
-  FVector2D P; if(!Project(Ship->GetActorLocation(),P))continue;
+ const FVector2D Viewport(Canvas->SizeX/UIScale,Canvas->SizeY/UIScale);
+ FOVWorldLabelLayout Layout(Viewport);
+ for(const auto& Panel:WorldLabelObstacles)Layout.Reserve(Panel);
+ // These layers are drawn after world markers, so account for their current bounds now.
+ const int32 Rows=BattleNoticeRows();
+ if(Rows>0){
+  const float Footer=bBattleFeedOpen?(bNoticeSettings?262.f:86.f):0.f;
+  Layout.Reserve(FBox2D({Viewport.X-354,BattleNoticeTop()},{Viewport.X-14,BattleNoticeTop()+Rows*36+Footer}));
+ }
+ if(!PC->bDeveloperMode){
+  if(PC->Selected&&bDetailsOpen)Layout.Reserve(FBox2D(WindowPosition,WindowPosition+FVector2D(WindowSize.X,bMinimized?32:WindowSize.Y)));
+  if(bInteriorOpen)Layout.Reserve(InteriorBounds());
+  if(!bHeroPanelOpen)for(int32 I=0;I<PinnedShips.Num();++I){
+   const FVector2D Pos=GetPinnedPosition(I);
+   Layout.Reserve(FBox2D(Pos,Pos+GetPinnedSize(I)));
+  }
+ }
+
+ struct FMarker {
+  AOVShip* Ship;
+  int32 Index,Priority;
+  FVector2D Point;
+  float Seconds;
+  bool bSelected,bTarget,bCollapsing;
+ };
+ TArray<FMarker,TInlineAllocator<32>> Markers;
+ for(int32 I=0;I<PC->Ships.Num();++I){
+  AOVShip* Ship=PC->Ships[I];
+  if(!IsValid(Ship)||!Ship->Systems||Ship->HangarHost.IsValid()||(PC->Combat&&PC->Combat->bEnabled&&PC->Combat->IsDeparted(Ship))||PC->IsShipVanished(Ship))continue;
+  FVector2D P;
+  if(!Project(Ship->GetActorLocation(),P))continue;
   const bool Selected=PC->Selection.Contains(Ship),Target=PC->Selected&&PC->Selected->AttackTarget==Ship;
+  float Seconds=0;
+  const bool Collapsing=PC->IsShipInDeathThroe(Ship,Seconds);
+  const int32 Priority=PC->Selected==Ship?0:Target||PC->SelectedMissileApproach.Contains(Ship)?1:Collapsing?2:Selected?3:Ship->bFriendly?4:5;
+  Markers.Add(FMarker{Ship,I,Priority,P,Seconds,Selected,Target,Collapsing});
+  if(Collapsing||Target||PC->Selected==Ship)Layout.Reserve(FBox2D(P-FVector2D(11),P+FVector2D(11)));
+ }
+ Markers.StableSort([](const FMarker& A,const FMarker& B){return A.Priority<B.Priority;});
+ struct FPlate {
+  FBox2D Box;
+  FString Name,Status,Warning;
+  FLinearColor Tint;
+  float WarningHeight=0,NameHeight=0,BarWidth=0;
+  int32 Group=INDEX_NONE;
+  bool bPriority=false;
+  AOVShip* Ship=nullptr;
+ };
+ TArray<FPlate,TInlineAllocator<32>> Plates;
+ UFont* Body=OVTypography::Font(EOVTextRole::Body);
+ UFont* Numbers=OVTypography::Font(EOVTextRole::Numeric);
+ const FLinearColor Danger(1.f,.45f,.2f);
+ for(const auto& Item:Markers){
+  AOVShip* Ship=Item.Ship;
+  const FVector2D P=Item.Point;
+  const bool Selected=Item.bSelected,Target=Item.bTarget,bInThroe=Item.bCollapsing;
   FLinearColor Color=Ship->bFriendly?PlayAccent:FLinearColor(1,.32f,.20f);
-  float ThroeRemaining=0.f;
-  const bool bInThroe=PC->IsShipInDeathThroe(Ship,ThroeRemaining);
-  if(Ship->Systems->bWrecked)Color=bInThroe?FLinearColor(1.f,0.45f,0.2f):FLinearColor::Gray;
+  if(Ship->Systems->bWrecked)Color=bInThroe?Danger:FLinearColor::Gray;
   FVector2D Edge;
   const float Extent=Ship->Systems->Layout?(Ship->Systems->Layout->LocalHalfExtent*Ship->GetActorScale3D()).Size():200;
   float Radius=Selected?22:16;
@@ -813,83 +847,116 @@ void AOVHUD::DrawWorldIndicators()
    DrawLine(P.X+BR,P.Y+BR*.72f,P.X+BR-Tick,P.Y+BR*.72f,BracketCol,Thick);
    DrawLine(P.X+BR,P.Y+BR*.72f,P.X+BR,P.Y+BR*.72f-Tick,BracketCol,Thick);
   }
-  const bool bHighPriority=Selected||Target||bInThroe;
-  const float BarW=bHighPriority?76.f:FMath::Clamp(Radius*1.35f,36.f,58.f);
-  const float BarH=bHighPriority?7.f:5.f;
-  const bool bWantsName=!PC->FormationPreview.Contains(Ship) && (bHighPriority || PC->CameraDistance<45000);
-  const FVector2D BaseLabel(
-   FMath::Clamp(bHighPriority ? (P.X+Radius+8.f) : (P.X-BarW*.5f), 14.f, LogicalW-FMath::Max(BarW+14.f,160.f)),
-   FMath::Clamp(bHighPriority ? (P.Y-Radius*.72f-16.f) : (P.Y-Radius*.68f-14.f), 68.f, LogicalH-155.f));
-  FVector2D Label=BaseLabel;
-  bool bShowName=bWantsName;
-  const float BoxW=bShowName?FMath::Max(BarW+8.f,118.f):(BarW+6.f);
-  const float BoxH=bHighPriority?42.f:(bShowName?24.f:10.f);
-  auto Collides=[&](FVector2D Pos,float WBox,float HBox){
-   const FBox2D Test(Pos-FVector2D(2,2),Pos+FVector2D(WBox+2,HBox+2));
-   return PlacedLabels.ContainsByPredicate([&](const FBox2D& Existing){return Existing.Intersect(Test);});
-  };
-  if(Collides(Label,BoxW,BoxH))
-  {
-   const float Offsets[]={-16.f,16.f,-32.f,32.f,-48.f,48.f};
-   bool bFound=false;
-   for(float Off : Offsets)
-   {
-    const FVector2D Cand(Label.X,FMath::Clamp(BaseLabel.Y+Off,68.f,LogicalH-155.f));
-    if(!Collides(Cand,BoxW,BoxH)){ Label=Cand; bFound=true; break; }
-   }
-   if(!bFound && !bHighPriority)
-   {
-    // Suppress crowded unselected name text and place a compact bar cleanly above the ship
-    bShowName=false;
-    for(float Off : {0.f,-10.f,10.f,-20.f,20.f})
-    {
-     const FVector2D Cand(FMath::Clamp(P.X-BarW*.5f,14.f,LogicalW-BarW-14.f),FMath::Clamp(P.Y-Radius*.65f-8.f+Off,68.f,LogicalH-155.f));
-     if(!Collides(Cand,BarW+4.f,BarH+4.f)){ Label=Cand; break; }
-    }
-   }
-  }
-  const float FinalW=bShowName?BoxW:(BarW+4.f);
-  const float FinalH=bHighPriority?42.f:(bShowName?24.f:(BarH+4.f));
-  PlacedLabels.Emplace(Label,Label+FVector2D(FinalW,FinalH));
-  if(bInThroe) {
-   DrawLine(P.X-10,P.Y-10,P.X+10,P.Y+10,FLinearColor(1.f,0.45f,0.2f),2.2f);
-   DrawLine(P.X+10,P.Y-10,P.X-10,P.Y+10,FLinearColor(1.f,0.45f,0.2f),2.2f);
+  if(bInThroe){
+   DrawLine(P.X-10,P.Y-10,P.X+10,P.Y+10,Danger,2.2f);
+   DrawLine(P.X+10,P.Y-10,P.X-10,P.Y+10,Danger,2.2f);
   }
   if(PC->bShowDebugOutlines) {
    DrawLine(P.X-Radius,P.Y-Radius,P.X-Radius,P.Y+Radius,Color,Selected?3:1);
    DrawLine(P.X+Radius,P.Y-Radius,P.X+Radius,P.Y+Radius,Color,Selected?3:1);
    DrawLine(P.X-Radius,P.Y-Radius,P.X+Radius,P.Y-Radius,Color,Selected?3:1);
   }
-  const float BarY=bShowName?(Label.Y+17.f):Label.Y;
-  if(bShowName) {
-   const FString Name=(Target?TEXT("공격 ▶ "):Selected?TEXT("선택 ▶ "):TEXT(""))+Ship->ShipName;
-   const FString Fitted=FitLabel(OVTypography::Font(EOVTextRole::Body),Name,170);
-   if(bHighPriority)
-   {
-    float NW=0,NH=0; GetTextSize(Fitted,NW,NH,OVTypography::Font(EOVTextRole::Body));
-    DrawRect(FLinearColor(.008f,.018f,.034f,.78f),Label.X-3,Label.Y-1,FMath::Max(NW+8.f,BarW+6.f),17);
-   }
-   DrawText(Fitted,Color,Label.X,Label.Y,OVTypography::Font(EOVTextRole::Body),bHighPriority?1.f:.90f);
-  }
-  const float Hull=FMath::Clamp(Ship->Systems->HullHP/FMath::Max(1.f,Ship->Systems->MaxHullHP),0.f,1.f);
-  const float ShieldFrac=FMath::Clamp(Ship->Systems->Shield/FMath::Max(1.f,Ship->Systems->MaxShield),0.f,1.f);
-  DrawRect(FLinearColor(.015f,.025f,.042f,.88f),Label.X-1,BarY-1,BarW+2,BarH+2);
-  DrawRect(Color,Label.X,BarY,BarW*Hull,bHighPriority?3.f:2.f);
-  DrawRect(FLinearColor(.26f,.52f,1.f,bHighPriority?1.f:.88f),Label.X,BarY+(bHighPriority?4.f:3.f),BarW*ShieldFrac,2.f);
-  if(bInThroe)DrawText(FString::Printf(TEXT("★ 침몰 붕괴 (%.1fs)"),ThroeRemaining),FLinearColor(1.f,0.45f,0.2f),Label.X,BarY+10,OVTypography::Font(EOVTextRole::Numeric));
-  else if((Selected||Target) && !PC->FormationPreview.Contains(Ship))DrawText(FString::Printf(TEXT("고도 %s"),*OVTypography::Metres(Ship->GetActorLocation().Z/100)),PlayInk,Label.X,BarY+10,OVTypography::Font(EOVTextRole::Numeric),.92f);
-  if(const double* ETA=PC->SelectedMissileApproach.Find(Ship)) {
-   const FString Warning=FString::Printf(TEXT("미사일 최근접 %.1f초"),*ETA);
-   float TW,TH;GetTextSize(Warning,TW,TH,OVTypography::Font(EOVTextRole::Body));
-   const float WY=Label.Y-TH-7;
-   DrawPanelFrame(Label.X,WY,TW+14,TH+5,FLinearColor(.075f,.032f,.018f,.98f),FLinearColor(1,.52f,.16f),false,false,true);
-   DrawRect(FLinearColor(1,.52f,.16f),Label.X,WY,3,TH+5);
-   DrawText(Warning,FLinearColor(1,.82f,.48f),Label.X+7,WY+2,OVTypography::Font(EOVTextRole::Body));
-  }
-  const FName Marker(*FString::Printf(TEXT("WorldPick_%d"),I));
+  // Picking remains attached to the actual hull, even when its text moves or folds.
+  const FName Marker(*FString::Printf(TEXT("WorldPick_%d"),Item.Index));
   AddHitBox((P-FVector2D(Radius+6,Radius+6))*UIScale,FVector2D(2*Radius+12,2*Radius+12)*UIScale,Marker,true,5);
   ActionCenters.Add(Marker,P);
-  if(Selected&&Ship->bHasDestination && PC->FormationPreview.IsEmpty() && !PC->HasMovePreview()) { FVector2D D;if(Project(Ship->Destination,D))DrawText(FString::Printf(TEXT("이동 목적지  고도 %s"),*OVTypography::Metres(Ship->Destination.Z/100)),FLinearColor(.35f,1.f,.62f),D.X,D.Y,OVTypography::Font(EOVTextRole::Numeric)); }
+
+  FPlate Plate;
+  Plate.Ship=Ship;
+  Plate.Tint=Color;
+  Plate.bPriority=Selected||Target||bInThroe||PC->SelectedMissileApproach.Contains(Ship);
+  Plate.BarWidth=Plate.bPriority?76.f:FMath::Clamp(Radius*1.35f,36.f,58.f);
+  const bool ShowName=bInThroe||(!PC->FormationPreview.Contains(Ship)&&(Plate.bPriority||PC->CameraDistance<45000));
+  float NameW=0,StatusW=0,StatusH=0,WarningW=0;
+  if(ShowName){
+   const FString Title=(Target?TEXT("공격 ▶ "):Selected?TEXT("선택 ▶ "):TEXT(""))+Ship->ShipName;
+   Plate.Name=FitLabel(Body,Title,170.f);
+   GetTextSize(Plate.Name,NameW,Plate.NameHeight,Body,Plate.bPriority?1.f:.9f);
+   Plate.NameHeight=FMath::Max(17.f,Plate.NameHeight+1.f);
+  }
+  if(bInThroe)Plate.Status=FString::Printf(TEXT("침몰 붕괴  %.1f초"),Item.Seconds);
+  else if(ShowName&&(Selected||Target))Plate.Status=FString::Printf(TEXT("고도 %s"),*OVTypography::Metres(Ship->GetActorLocation().Z/100));
+  if(!Plate.Status.IsEmpty())GetTextSize(Plate.Status,StatusW,StatusH,Numbers,bInThroe?1.f:.92f);
+  if(const double* ETA=PC->SelectedMissileApproach.Find(Ship)){
+   Plate.Warning=FString::Printf(TEXT("미사일 최근접 %.1f초"),*ETA);
+   GetTextSize(Plate.Warning,WarningW,Plate.WarningHeight,Body);
+   Plate.WarningHeight+=7;
+   WarningW+=14;
+  }
+  const float Width=FMath::Max3(WarningW,FMath::Max(NameW,StatusW)+12.f,bInThroe?124.f:Plate.BarWidth+8.f);
+  const float Height=Plate.WarningHeight+Plate.NameHeight+(bInThroe?0.f:Plate.bPriority?10.f:6.f)+StatusH+5.f;
+  const FVector2D Desired(Plate.bPriority?P.X+Radius+8:P.X-Width*.5,P.Y-Radius*.72-Plate.NameHeight-Plate.WarningHeight-2);
+  if(!Layout.Place(P,Desired,FVector2D(Width,Height),Radius,Plate.bPriority,Plate.Box)){
+   if(bInThroe){
+    Layout.MergeCrowdedWreck(P,Item.Seconds,Ship->Systems->FactionId);
+    continue;
+   }
+   // A named ship that has no free row can still display its health bars.
+   if(!Plate.Warning.IsEmpty()||!ShowName)continue;
+   Plate.Name.Reset();
+   Plate.NameHeight=0;
+   Plate.Status.Reset();
+   const FVector2D Size(Plate.BarWidth+8,Plate.bPriority?14:10);
+   if(!Layout.Place(P,{P.X-Size.X*.5,P.Y-Radius*.68-10},Size,Radius,false,Plate.Box))continue;
+  }
+  if(bInThroe)Plate.Group=Layout.AddWreck(P,Item.Seconds,Ship->Systems->FactionId);
+  if(Plate.bPriority){
+   const FVector2D End=Plate.Box.GetClosestPointTo(P);
+   if((End-P).SizeSquared()>FMath::Square(14.)){
+    const FVector2D Start=P+(End-P).GetSafeNormal()*(bInThroe?11.f:Radius*.6f);
+    DrawLine(Start.X,Start.Y,End.X,End.Y,Color.CopyWithNewOpacity(.65f),1.f);
+   }
+  }
+  Plates.Add(MoveTemp(Plate));
+ }
+ // Render all labels after the leaders. A line to a neighbour cannot strike through the text.
+ for(auto& Plate:Plates){
+  const float X=Plate.Box.Min.X,W=Plate.Box.GetSize().X;
+  float Y=Plate.Box.Min.Y;
+  const bool Wreck=Plate.Group!=INDEX_NONE;
+  if(Wreck){
+   const auto& Group=Layout.Wreck(Plate.Group);
+   if(Group.Count>1){
+    const FString Extra=FString::Printf(TEXT(" 외 %d척"),Group.Count-1);
+    float ExtraW,ExtraH;GetTextSize(Extra,ExtraW,ExtraH,Body);
+    Plate.Name=FitLabel(Body,Plate.Name,W-12.f-ExtraW)+Extra;
+    Plate.Status=FString::Printf(TEXT("첫 붕괴  %.1f초"),Group.Seconds);
+   }
+  }
+  if(!Plate.Warning.IsEmpty()){
+   DrawPanelFrame(X,Y,W,Plate.WarningHeight-2,FLinearColor(.075f,.032f,.018f,.98f),FLinearColor(1,.52f,.16f),false,false,false);
+   DrawRect(FLinearColor(1,.52f,.16f),X,Y,3,Plate.WarningHeight-2);
+   DrawText(Plate.Warning,FLinearColor(1,.82f,.48f),X+7,Y+2,Body);
+   Y+=Plate.WarningHeight;
+  }
+  if(Plate.bPriority){
+   DrawRect(FLinearColor(.008f,.018f,.034f,.86f),X,Y,W,Plate.Box.Max.Y-Y);
+   if(Wreck)DrawRect(Danger,X,Y,2,Plate.Box.Max.Y-Y);
+  }
+  Y+=2;
+  if(!Plate.Name.IsEmpty()){
+   DrawText(Plate.Name,Plate.Tint,X+5,Y,Body,Plate.bPriority?1.f:.9f);
+   Y+=Plate.NameHeight;
+  }
+  if(!Wreck){
+   const auto* Systems=Plate.Ship->Systems.Get();
+   const float Hull=FMath::Clamp(Systems->HullHP/FMath::Max(1.f,Systems->MaxHullHP),0.f,1.f);
+   const float Shield=FMath::Clamp(Systems->Shield/FMath::Max(1.f,Systems->MaxShield),0.f,1.f);
+   DrawRect(FLinearColor(.015f,.025f,.042f,.88f),X+3,Y-1,Plate.BarWidth+2,Plate.bPriority?9.f:7.f);
+   DrawRect(Plate.Tint,X+4,Y,Plate.BarWidth*Hull,Plate.bPriority?3.f:2.f);
+   DrawRect(FLinearColor(.26f,.52f,1.f,Plate.bPriority?1.f:.88f),X+4,Y+(Plate.bPriority?4.f:3.f),Plate.BarWidth*Shield,2.f);
+   Y+=Plate.bPriority?10.f:6.f;
+  }
+  if(!Plate.Status.IsEmpty())DrawText(Plate.Status,Wreck?Danger:PlayInk,X+5,Y,Numbers,Wreck?1.f:.92f);
+ }
+ for(const auto& Item:Markers){
+  if(!Item.bSelected||!Item.Ship->bHasDestination||!PC->FormationPreview.IsEmpty()||PC->HasMovePreview())continue;
+  FVector2D D;if(!Project(Item.Ship->Destination,D))continue;
+  const FString Text=FString::Printf(TEXT("이동 목적지  고도 %s"),*OVTypography::Metres(Item.Ship->Destination.Z/100));
+  float Width,Height;GetTextSize(Text,Width,Height,Numbers);
+  FBox2D Box;
+  if(Layout.Place(D,D,{Width+4,Height+2},0,false,Box))
+   DrawText(Text,FLinearColor(.35f,1.f,.62f),Box.Min.X,Box.Min.Y,Numbers);
  }
  for(const auto& Slot:PC->FormationPreview){
   FVector2D P;
@@ -897,8 +964,11 @@ void AOVHUD::DrawWorldIndicators()
    float Width=0,Height=0;
    GetTextSize(Ship->ShipName,Width,Height,OVTypography::Font(EOVTextRole::Body));
    Ring(P,10,6,PlayAccent,2);
-   DrawRect(PlayPanel,P.X+11,P.Y+3,Width+6,Height+2);
-   DrawText(Ship->ShipName,PlayInk,P.X+14,P.Y+4,OVTypography::Font(EOVTextRole::Body));
+   FBox2D Box;
+   if(Layout.Place(P,P+FVector2D(11,3),{Width+6,Height+2},10,true,Box)){
+    DrawRect(PlayPanel,Box.Min.X,Box.Min.Y,Width+6,Height+2);
+    DrawText(Ship->ShipName,PlayInk,Box.Min.X+3,Box.Min.Y+1,Body);
+   }
   }
  }
  TSet<FName> ShownImpacts;
@@ -907,7 +977,12 @@ void AOVHUD::DrawWorldIndicators()
   if(ShownImpacts.Contains(E.HitShipId))continue;
   if(PC->Combat->GameTime-E.ResolvedAt>.65 || E.Result!=EOVAttackResult::Hit)continue;
   ShownImpacts.Add(E.HitShipId);
-  FVector2D P;if(Project(E.Position,P))DrawText(E.HullDamage>0?TEXT("선체 명중"):TEXT("쉴드 / 장갑 명중"),FLinearColor(1,.8f,.2f),P.X,P.Y-45,OVTypography::Font(EOVTextRole::Body));
+  FVector2D P;if(!Project(E.Position,P))continue;
+  const FString Text=E.HullDamage>0?TEXT("선체 명중"):TEXT("쉴드 / 장갑 명중");
+  float Width,Height;GetTextSize(Text,Width,Height,Body);
+  FBox2D Box;
+  if(Layout.Place(P,P-FVector2D(0,45),{Width+4,Height+2},0,false,Box))
+   DrawText(Text,FLinearColor(1,.8f,.2f),Box.Min.X,Box.Min.Y,Body);
  }
 }
 

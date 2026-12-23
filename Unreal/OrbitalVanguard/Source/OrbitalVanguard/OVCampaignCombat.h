@@ -19,6 +19,13 @@ struct FOVCampaignCombat
     void Serialize(FArchive& Ar, AOVController& PC);
     bool GrantScenarioFleet(AOVController& PC);
     AOVShip* Spawn(AOVController& PC, FName Hull, bool bFriendly, FVector Location, int32 Bays = 0);
+    // Joint sieges run on the existing combat clock, never on a second simulator.
+    bool bDualFront = false;
+    bool CanSplitWings(AOVController& PC) const;
+    bool NorthWon() const { return North.bWon; }
+    bool SouthWon() const { return South.bWon; }
+    FString FrontLabel(bool bSouth) const;
+    void SerializeFronts(FArchive& Ar,AOVController& PC);
     bool bActive = false, bFailed = false;
     int32 Sector = INDEX_NONE;
     FVector Alpha = FVector(56500, 0, 28000);
@@ -32,6 +39,18 @@ struct FOVCampaignCombat
     bool bQueued = false;
     int32 Stage = 0;
 private:
+    struct FFrontState
+    {
+        int32 LineShips=0;
+        bool bWon=false, bLost=false;
+        bool Done() const { return bWon || bLost; }
+    };
+    FFrontState North, South;
+    TWeakObjectPtr<AOVShip> SouthFortress;
+    bool PrepareWings(AOVController& PC);
+    bool DeployGates(AOVController& PC);
+    void UpdateFronts(AOVController& PC);
+    void FocusFront(AOVController& PC,int8 Wing) const;
     bool bGranted = false, bStandalone = false, bOmega = false, bHole = false;
     bool bSurveyed = false, bReached = false, bCameraMoved = false, bAssisting = false;
     bool bHarassed = false, bWarned = false, bSafeOrbit = false, bEscaped = false;

@@ -39,6 +39,9 @@ bool AOVController::RequestSmallShipDock(int32 Id,AOVShip* Guest)
 {
     auto* Bay=BayById(Carrier,Id);
     auto* Home=Bay?Bay->Carrier.Get():nullptr;
+    if(Available(Home) && Available(Guest) && Home->TacticalWing!=Guest->TacticalWing){
+        LastAction=TEXT("같은 관문의 소형함만 수납할 수 있습니다");return false;
+    }
     if(!Bay || !Available(Home) || !Available(Guest) || Guest==Home || Guest->HangarHost.IsValid() ||
        !Ships.Contains(Guest) || Guest->Systems->FactionId!=0 || Home->Systems->FactionId!=0 ||
        !Guest->Systems->Layout->bSmallHull || Guest->Systems->Layout->DeckCount!=1 ||
@@ -262,7 +265,7 @@ void AOVController::AdvanceShipOperations(float GameDelta)
         auto* In=Bay.InboundShip.Get();
         if(!In)continue;
         if(!Available(Home)||!Available(In)||Home->bFTLCharging||In->bFTLCharging||In->bPlayerHold||(In->bHasDestination && !In->Destination.Equals(Bay.ApproachDestination,1.))||!In->Systems->CanMove()||
-           Home->Systems->FactionId!=In->Systems->FactionId||Combat->IsDeparted(In)||Combat->IsDeparted(Home)||!Carrier->IsHangarOperational(Bay)){
+           Home->TacticalWing!=In->TacticalWing||Home->Systems->FactionId!=In->Systems->FactionId||Combat->IsDeparted(In)||Combat->IsDeparted(Home)||!Carrier->IsHangarOperational(Bay)){
             Bay.InboundShip.Reset();continue;
         }
         const FVector Gate=ExitPoint(*Home,*In);

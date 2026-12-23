@@ -294,7 +294,8 @@ int32 SOVCampaignAtlas::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlat
         const int32 S=L.System;
         if (Overview ? I!=Hubs[S] : S!=Viewing) continue;
         const auto& Place=M.Sites[I];
-        const bool Chosen=Matches(I,At), Mark=Matches(I,Goal), Fleet=Matches(I,Current);
+        const bool Chosen=Matches(I,At), Mark=Matches(I,Goal);
+        const bool Fleet=Matches(I,Current) || (M.bJointAdvance && Matches(I,M.ReserveSector));
         const bool Owned=I==FMap::Home || Place.Post!=FMap::EPost::None;
         const bool Enemy=(Place.bHostile && Place.bSeen) || (Overview && S==5) || (M.RaidTarget>=0 && Matches(I,M.RaidTarget));
         const bool Gate=FMap::GatePeer(I)!=INDEX_NONE;
@@ -305,7 +306,7 @@ int32 SOVCampaignAtlas::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlat
         {
             if (Chosen) To=At;
             else if (Mark) To=Goal;
-            else if (Fleet) To=Current;
+            else if (Fleet) To=Matches(I,Current) ? Current : M.ReserveSector;
         }
         const bool Hot=Target(C-FPoint(76,Radius+14),{152,2*Radius+75},Select(To));
         const FInk Ink=Hot ? FInk::White : Chosen ? Gold : Enemy ? Red : Owned || Fleet ? Teal : Dim;
@@ -352,6 +353,15 @@ int32 SOVCampaignAtlas::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlat
         const FPoint Ship=FMath::Lerp(Node(Current),Node(M.TransitTo),1.-M.Remaining/M.LegSeconds);
         Pen.Image(Artwork->Flare.Brush,Ship-FPoint(46,22),{92,44},Teal,8);
         Pen.Arc(Ship,5,0,UE_TWO_PI,FInk::White,3,8);
+    }
+    if (Overview && M.bJointAdvance && M.InTransit() &&
+        ((Current==FMap::GatePeer(FMap::NorthFort) && M.TransitTo==FMap::NorthFort) || M.bRetreating))
+    {
+        const FPoint Start=Node(M.ReserveSector);
+        const FPoint EndPoint=Node(M.bRetreating ? FMap::GatePeer(FMap::SouthFort) : FMap::SouthFort);
+        const FPoint Wing=FMath::Lerp(Start,EndPoint,1.-M.Remaining/M.LegSeconds);
+        Pen.Image(Artwork->Flare.Brush,Wing-FPoint(46,22),{92,44},Teal,8);
+        Pen.Arc(Wing,5,0,UE_TWO_PI,FInk::White,3,8);
     }
 
     // Command rail, operation strip and navigation chronometer.
@@ -455,23 +465,40 @@ int32 SOVCampaignAtlas::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlat
     const bool bLocked=!FMap::Accessible(At,Stage) && !(M.bAegisChallenge && At==FMap::AegisNorth);
     const bool bFort=Site.Post==FMap::EPost::Fort;
     const bool bOpen=Stage>=8;
+    auto PincerButton=[&](double Y)
+    {
+        Button(R,Y,306,"MapPincer",FString::Printf(TEXT("함대 분리 · 양익 협공   /   %.0f초"),M.JointTravelTime()),true,36);
+    };
     if (Stage==9 && State.Combat.bActive)
     {
-        Pen.Text({R,302},TEXT("함대 교전 중"),17,Red,ERole::Heading);
+        Pen.Text({R,302},M.JointFronts()?TEXT("북서 · 남서 요새 교전 중"):TEXT("함대 교전 중"),17,Red,ERole::Heading);
         Pen.Text({R,341},State.Status(),11,Paper,ERole::Body,306);
         Button(R,381,306,"MapClose",TEXT("전술 화면으로 복귀"),true,43);
     }
     else if (M.StoppedAtGate())
     {
-        Pen.Text({R,301},TEXT("FTL 강제 차단"),18,Red,ERole::Heading);
+        Pen.Text({R,301},M.JointFronts()?TEXT("양익 FTL 동시 차단"):TEXT("FTL 강제 차단"),18,Red,ERole::Heading);
         Pen.Text({R,341},TEXT("적 요새에서 2,000 m 외곽에 정지했습니다."),11,Paper,ERole::Body,304);
-        Pen.Text({R,366},TEXT("이 위치에서는 요새 포대가 닿지 않습니다."),11,Dim,ERole::Body,304);
+        const bool bReserve = Stage==9 && Current>=FMap::NorthFort && !M.bJointAdvance && !M.GateOpen();
+        Pen.Text({R,366},M.JointFronts() ? TEXT("협공 성공 · 적 예비대가 분산됐습니다.") :
+            bReserve ? TEXT("단독 진입 · 적 구축함과 방공함이 합류합니다.") :
+            TEXT("이 위치에서는 요새 포대가 닿지 않습니다."),11,bReserve?Gold:Dim,ERole::Body,304);
         if (!M.bAcknowledged) Button(R,396,306,"MapConfirm",TEXT("경보 확인"),true,42);
         else if (bChallenge) Button(R,396,306,"MapClose",TEXT("전술 화면에서 봉쇄선 돌파"),true,42);
         else
         {
-            Button(R,396,306,"MapRetreat",TEXT("긴급 후퇴   /   35초"),true,42);
-            if (M.bDirector && bLocal) Button(R,449,306,"MapAttack",TEXT("요새 돌파"),true,40,Red);
+            const bool bJoint=M.JointFronts();
+            const FString Retreat=bJoint && M.bGuided ?
+                FString::Printf(TEXT("양익 후퇴 및 합류   /   %.0f초"),M.JointTravelTime()) :
+                bJoint ? TEXT("북익만 후퇴   /   35초") : TEXT("긴급 후퇴   /   35초");
+            Button(R,396,306,"MapRetreat",Retreat,true,42);
+            if (M.bDirector && (bLocal || (bJoint && At==FMap::SouthFort)))
+                Button(R,449,306,"MapAttack",bJoint ? TEXT("양쪽 요새 동시 돌파") : TEXT("요새 돌파"),true,40,Red);
+            if (bJoint)
+            {
+                Pen.Text({R,526},TEXT("두 전대가 같은 시간에 교전합니다."),11,Paper,ERole::Body,306);
+                Pen.Text({R,551},TEXT("전술 화면에서 북익·남익을 전환해 지휘하세요."),11,Dim,ERole::Body,306);
+            }
         }
     }
     else if ((Stage==8 && State.Objective==1 && !M.bDirectiveChosen) ||
@@ -490,6 +517,18 @@ int32 SOVCampaignAtlas::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlat
             Pen.Text({R,606},FString::Printf(TEXT("베가 %s    헬릭스 %s    조선소 %s    기함 %s"),
                 M.Sites[FMap::Vega].bHostile?TEXT("–"):TEXT("완료"), M.Sites[FMap::Helix].bHostile?TEXT("–"):TEXT("완료"),
                 M.Sites[FMap::Shipyard].bHostile?TEXT("–"):TEXT("완료"), M.bFlagshipDown?TEXT("완료"):TEXT("–")),10,Teal,ERole::Body,306);
+            if (!M.GateOpen())
+            {
+                const FString Block=M.PincerRestriction();
+                if (Block.IsEmpty()) PincerButton(627);
+                else if (!M.InTransit() && M.bFinalUnlocked && !M.Sites[FMap::Vega].bHostile &&
+                    !M.Sites[FMap::Helix].bHostile && Current!=FMap::VegaStaging && Current!=FMap::HelixStaging)
+                {
+                    Button(R,627,149,Select(FMap::VegaStaging),TEXT("협공 집결지 S4-G3"));
+                    Button(R+157,627,149,Select(FMap::HelixStaging),TEXT("협공 집결지 S5-G3"));
+                }
+                else Pen.Text({R,646},FString(TEXT("양익 협공  /  "))+Block,11,Dim,ERole::Body,306);
+            }
         }
         else Pen.Text({R,492},Stage==8?TEXT("작전을 지정하면 철혈 함대가 움직입니다."):TEXT("자유 전역은 오메가 코어 파괴 시 승리합니다."),11,Dim,ERole::Body,306);
     }
@@ -518,7 +557,13 @@ int32 SOVCampaignAtlas::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlat
             {
                 Button(R,411,149,"MapNorthWing",TEXT("북익 지휘"),!M.bSouthWing);
                 Button(R+157,411,149,"MapSouthWing",TEXT("남익 지휘"),M.bSouthWing);
-                if (!M.GateOpen()) Button(R,458,306,"MapPincer",TEXT("양익 동시 도약   /   증원 분산"),true,42);
+                if (!M.GateOpen())
+                {
+                    const FString Block=M.PincerRestriction();
+                    if (Block.IsEmpty()) Button(R,458,306,"MapPincer",
+                        FString::Printf(TEXT("양익 동시 도약   /   %.0f초"),M.JointTravelTime()),true,42);
+                    else Pen.Text({R,479},Block,11,Gold,ERole::Body,306);
+                }
             }
             Pen.Text({R,538},M.Pincer()?TEXT("양익 합류 완료 · 중앙 성채로 이동하세요."):
                 TEXT("한쪽 돌파로 진입 가능 · 양쪽 돌파 시 합류"),11,Dim,ERole::Body,303);
@@ -599,6 +644,8 @@ int32 SOVCampaignAtlas::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlat
                 else Pen.Text({R,375},TEXT("함대가 도착하면 설비를 변경할 수 있습니다."),10,Dim,ERole::Body,305);
             }
         }
+        if (Stage==9 && M.bGuided && bLocal && !(bFort && bUpgrades) && M.PincerRestriction().IsEmpty())
+            PincerButton(519);
         if (Stage>=4 && !bChallenge && !M.bTwoWings)
         {
             Pen.Text({R,H-154},TEXT("수송 방침"),11,Stage==4 && State.Objective==2 ? Gold : Dim,ERole::Heading);

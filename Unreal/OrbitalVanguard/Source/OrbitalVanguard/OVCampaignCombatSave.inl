@@ -94,6 +94,13 @@ void FOVCampaignCombat::SaveState(FArchive& Ar, AOVController& PC, bool bInPlace
     if (Count < 0 || Count > 1024 || Ar.IsError()) { Ar.SetError(); return; }
     if (bLoad)
     {
+        // Loading over an active pincer must not leak wing restrictions into
+        // earlier (single-front) checkpoints. The optional trailer rebinds them.
+        bDualFront = false;
+        North = {};
+        South = {};
+        SouthFortress.Reset();
+        for (AOVShip* Ship : PC.Ships) if (IsValid(Ship)) Ship->TacticalWing = 0;
         PC.ClearSelection();
         PC.ResetDeathThroes();
         PC.ResetShipOperations();
@@ -203,7 +210,9 @@ void FOVCampaignCombat::SaveState(FArchive& Ar, AOVController& PC, bool bInPlace
         }
     }
     Links << Deployed << Parked << Flagship << AirDefense << Fortress << RepairTarget << Harasser;
-    if (bLoad && Fortress.IsValid()) SetFortress(PC,Fortress.Get(),Sector == FOVCampaignMap::Omega);
+    // Both gates must retain their saved fire mode, including a resolved
+    // gate waiting for its partner. Gun and PD profiles follow in the archive.
+    if (bLoad && Fortress.IsValid()) DressFortress(Fortress.Get());
     const int32 PreviousCount = Combat.ShotCount;
     Ar << Combat.GameTime << Combat.ShotCount << Combat.HitCount << Combat.Settings->bHeroD114Aim;
     Fleet.Rows(Combat.Ships,1024);

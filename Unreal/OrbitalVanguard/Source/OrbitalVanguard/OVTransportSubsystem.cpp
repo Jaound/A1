@@ -157,7 +157,7 @@ int32 UOVTransportSubsystem::LaunchPods(AOVShip* Origin,AOVShip* Target)
 int32 UOVTransportSubsystem::LaunchPodTeam(AOVShip* Origin, AOVShip* Target,const TArray<int32>& People)
 {
     if (!bEnabled || !Usable(Origin) || !Usable(Target) || Origin == Target ||
-        Origin->Systems->FactionId == Target->Systems->FactionId || Origin->Systems->GetEfficiency(EOVFacilityType::Boarding) <= 0 ||
+        Origin->TacticalWing!=Target->TacticalWing || Origin->Systems->FactionId == Target->Systems->FactionId || Origin->Systems->GetEfficiency(EOVFacilityType::Boarding) <= 0 ||
         FVector::Distance(Origin->GetActorLocation(), Target->GetActorLocation()) > Settings.PodLaunchRange)
     { LastMessage = TEXT("발사 불가: 강습 시설·거리·표적 확인"); return 0; }
     if(!CanSendTeam(Target,People))return 0;
@@ -466,7 +466,7 @@ bool UOVTransportSubsystem::CanDispatchCrew(AOVShip* Ship, AOVShip* Target, cons
 {
     FOVShuttleRecord* Shuttle = Shuttles.FindByPredicate([Ship](const FOVShuttleRecord& S) { return S.Ship == Ship; });
     if (!bEnabled || !Shuttle || Shuttle->State != EOVShuttleState::Ready || !Usable(Ship) || !Usable(Target) ||
-        Ship->Systems->FactionId == Target->Systems->FactionId || Ids.IsEmpty() || Ids.Num() > Settings.ShuttleCapacity)
+        Ship->TacticalWing!=Target->TacticalWing || Ship->Systems->FactionId == Target->Systems->FactionId || Ids.IsEmpty() || Ids.Num() > Settings.ShuttleCapacity)
     { LastMessage = TEXT("강습선 출발 불가 · 준비 상태/표적/정원 확인"); return false; }
     if(!CanSendTeam(Target,Ids))return false;
     int32 Heroes = 0; TSet<int32> Seen;

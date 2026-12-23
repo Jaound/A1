@@ -245,7 +245,7 @@ bool UOVLogisticsSubsystem::CanReachAndRepair(AOVShip* Source, AOVShip* Target) 
 {
     const auto* Stock = FindCargo(Source);
     if (!Stock || Stock->Role != EOVDevLogisticsRole::Repair || !Active(Source) ||
-        !NeedsFieldRepair(Target) || Target->Systems->bNeutral || Source == Target ||
+        !NeedsFieldRepair(Target) || Target->Systems->bNeutral || Source == Target || Source->TacticalWing!=Target->TacticalWing ||
         Source->IsHidden() || Target->IsHidden() || Source->bFTLCharging || Target->bFTLCharging ||
         Source->Systems->FactionId != Target->Systems->FactionId || Target->Systems->MaxHullHP <= 0) return false;
     if (!Source->Systems->CanMove() && SurfaceDistance(Source,Target) > 10500) return false;
@@ -274,7 +274,7 @@ bool UOVLogisticsSubsystem::OrderRepair(AOVShip* Source,AOVShip* Target)
     const auto* C=FindCargo(Source);
     if(!C || C->Role!=EOVDevLogisticsRole::Repair || !Active(Source) || !IsValid(Target) || Source==Target ||
        !Target->Systems || Target->Systems->bWrecked || Target->Systems->bNeutral || Source->bFTLCharging || Target->bFTLCharging ||
-       Source->Systems->FactionId!=Target->Systems->FactionId || !NeedsService(*Target->Systems) ||
+       Source->TacticalWing!=Target->TacticalWing || Source->Systems->FactionId!=Target->Systems->FactionId || !NeedsService(*Target->Systems) ||
        PackageCost(Target->HullDefinitionId).IsZero()) { LastReason=TEXT("수리 불가 · 손상된 아군 함선을 지정하세요"); return false; }
     CancelFieldOrder(Source);
     Source->SetAutomation(false,Source->IsAttackAutomatic());

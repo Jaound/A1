@@ -312,6 +312,9 @@ private:
  bool bConsumeDebriefClick=false;
  void OpenMissionCards(FName Selected, bool bBrowse=false);
  TOptional<bool> PauseBeforeCards;
+ // Canvas space, before applying UIScale. Populated while drawing the current command layer.
+ TArray<FBox2D,TInlineAllocator<24>> WorldLabelObstacles;
+ bool bCollectLabelObstacles=false;
  void DrawWorldIndicators();
  void DrawMoveInstruments();
  void DrawPhase2C();

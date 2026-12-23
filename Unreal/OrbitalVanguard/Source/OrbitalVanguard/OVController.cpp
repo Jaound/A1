@@ -954,10 +954,16 @@ void AOVController::SetTarget(AOVShip* Ship)
 {
  if(Combat && Combat->bEnabled && Combat->IsDeparted(Ship)) return;
  if(Selected && Ship && Ship!=Selected && Ship->bFriendly!=Selected->bFriendly && !Ship->Systems->bWrecked) {
-  for(AOVShip* Vessel:Selection) if(Vessel->bFriendly && Vessel->Systems->CanCommand()) {
-   if(Combat && Combat->bEnabled) Combat->SetTarget(Vessel,Ship); else Vessel->AttackTarget=Ship;
+  int32 Accepted=0, OtherFront=0;
+  for(AOVShip* Vessel:Selection) if(IsValid(Vessel) && Vessel->bFriendly && Vessel->Systems->CanCommand()) {
+   if(Vessel->TacticalWing!=Ship->TacticalWing) { ++OtherFront; continue; }
+   if(Combat && Combat->bEnabled) { if(!Combat->SetTarget(Vessel,Ship)) continue; }
+   else Vessel->AttackTarget=Ship;
+   ++Accepted;
   }
-  LastAction=TEXT("표적 지정: ")+Ship->ShipName+(Combat&&Combat->bEnabled?TEXT(" / B 선택 무장, L 전체 무장 발사"):TEXT(" (weapons not active in 2A)"));
+  if(!Accepted) LastAction=OtherFront ? TEXT("다른 관문의 적입니다. 같은 관문의 아군을 선택하세요.") : TEXT("표적을 지정할 수 있는 함선이 없습니다.");
+  else if(OtherFront) LastAction=FString::Printf(TEXT("%s 표적 지정 %d척 · 다른 관문 %d척 제외"),*Ship->ShipName,Accepted,OtherFront);
+  else LastAction=TEXT("표적 지정: ")+Ship->ShipName+(Combat&&Combat->bEnabled?TEXT(" / B 선택 무장, L 전체 무장 발사"):TEXT(" (weapons not active in 2A)"));
  }
  InputMode=EOVInputMode::None;
 }

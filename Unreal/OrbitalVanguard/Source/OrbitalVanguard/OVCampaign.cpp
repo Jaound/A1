@@ -59,6 +59,7 @@ bool FOVCampaign::Begin(AOVController& PC,FName Name,const TArray<uint8>* Save)
     if(Name==TEXT("ScenarioOmegaFinale")) Chapter=9;
     if(!Industry.Initialize(PC,Chapter!=1,Save!=nullptr)) return false;
     Map.bTwoWings=Name==TEXT("ScenarioOmegaFinale");
+    Map.bGuided=Name==TEXT("CampaignGuided");
     if(Save)
     {
         FMemoryReader Reader(*Save,true);
@@ -213,7 +214,9 @@ void FOVCampaign::Tick(AOVController& PC,float Seconds)
     else if(!bLost && Chapter==9 && Combat.bActive && (Combat.bFailed || Combat.Done(0)))
     {
         const bool bSuccess=!Combat.bFailed;
-        Map.ResolveBattle(bSuccess);
+        const bool bDual=Combat.bDualFront;
+        if (bDual) Map.ResolveJointBattle(Combat.NorthWon(),Combat.SouthWon());
+        else Map.ResolveBattle(bSuccess);
         Combat.End(PC);
         if(!Map.bVictory && !Map.bDefeat)
         {
@@ -222,7 +225,7 @@ void FOVCampaign::Tick(AOVController& PC,float Seconds)
             ShowAtlas(PC,true);
         }
         bCheckpoint=bSuccess;
-        if(Map.bTwoWings && !bSuccess && !Map.StoppedAtGate() && !Map.Pincer())
+        if(!bDual && Map.bTwoWings && !bSuccess && !Map.StoppedAtGate() && !Map.Pincer())
             Map.Action(Map.bSouthWing ? "MapNorthWing" : "MapSouthWing",Chapter);
     }
     else if(!bLost && !Combat.bFailed && Achieved())
@@ -325,6 +328,11 @@ bool FOVCampaign::Action(AOVController& PC,FName Key)
         if(Combat.bActive && !Key.ToString().StartsWith(TEXT("MapSector")) && Chapter==9)
         {
             Map.Notice=TEXT("교전 중입니다. 전술 화면으로 복귀하세요.");
+            return false;
+        }
+        if (Key=="MapPincer" && Map.bGuided && !Combat.CanSplitWings(PC))
+        {
+            Map.Notice=TEXT("양익 협공에는 출항한 전투함이 두 척 이상 필요합니다.");
             return false;
         }
         if(!Map.Action(Key,Chapter)) return false;

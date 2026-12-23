@@ -33,7 +33,7 @@ namespace OVCampaignTactics
         return IsValid(Ship) && Ship->Systems && Ship->Systems->CanAct();
     }
 
-    bool LineShip(AOVShip* Ship)
+    bool LineShip(const AOVShip* Ship)
     {
         return Ship->HullDefinitionId != TEXT("repair") && Ship->HullDefinitionId != TEXT("assault") &&
             Ship->HullDefinitionId != TEXT("mining") && Ship->HullDefinitionId != TEXT("transport");
@@ -97,6 +97,24 @@ namespace OVCampaignTactics
         Ship->Destroy();
     }
 }
+
+namespace OVCampaignTactics
+{
+    void DressFortress(AOVShip* Ship)
+    {
+        Ship->MoveSpeed = 0;
+        if (auto* Core = LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Presentation/Base/SM_OV_Base_CoreHub_5x5x5.SM_OV_Base_CoreHub_5x5x5")))
+        {
+            const FBoxSphereBounds Bounds = Core->GetBounds();
+            const FVector Scale = Ship->Systems->Layout->LocalHalfExtent / Bounds.BoxExtent.ComponentMax(FVector::OneVector);
+            Ship->Hull->SetStaticMesh(Core);
+            Ship->Hull->EmptyOverrideMaterials();
+            Ship->Hull->SetRelativeTransform(FTransform(FQuat::Identity,-Bounds.Origin * Scale,Scale));
+        }
+    }
+}
+
+#include "OVCampaignFronts.inl"
 
 void FOVCampaignCombat::PrepareRoster(AOVController& PC)
 {
@@ -255,17 +273,18 @@ bool FOVCampaignCombat::Deploy(AOVController& PC)
         if (!Carrier || !AddHeroes(PC,Shuttle,4,true)) return false;
         Carrier->ShipName = TEXT("노바 리치");
     }
+    if (bDualFront && !PrepareWings(PC)) return false;
+    int32 NorthIndex=0, SouthIndex=0;
     int32 Assault = 0;
     for (AOVShip* Ship : PC.Ships)
     {
         // SCN-05 keeps a single roster. The reserve wing remains docked until its own
         // jump, and both surviving formations join the assault once the gates fall.
         const auto& Front = PC.Campaign->Map;
-        if (bOmega && !Front.Pincer() && OVCampaignTactics::Alive(Ship) && Ship->bFriendly &&
+        if (bOmega && !bDualFront && !Front.Pincer() && OVCampaignTactics::Alive(Ship) && Ship->bFriendly &&
             !Ship->IsHidden() && !Ship->bUnderBaseControl && !PC.Combat->IsDeparted(Ship))
         {
-            const FName Type=Ship->HullDefinitionId;
-            const bool bSouth=Type=="carrier" || Type=="battlecarrier" || Type=="vector" || Type=="assault";
+            const bool bSouth=OVCampaignTactics::IsSouthHull(Ship->HullDefinitionId);
             if (bSouth!=Front.bSouthWing)
             {
                 for (auto& State : PC.Combat->Ships)
@@ -289,7 +308,7 @@ bool FOVCampaignCombat::Deploy(AOVController& PC)
             Ship->HangarHost.IsValid() || PC.Combat->IsDeparted(Ship)) continue;
         const FName Hull = Ship->HullDefinitionId;
         if (Hull == TEXT("mining") || Hull == TEXT("transport")) continue;
-        const int32 Index = Deployed.Num();
+        const int32 Index = bDualFront ? (Ship->TacticalWing<0 ? NorthIndex++ : SouthIndex++) : Deployed.Num();
         Deployed.Add(Ship);
         Ship->StopMovement();
         Ship->Velocity = FVector::ZeroVector;
@@ -312,6 +331,7 @@ bool FOVCampaignCombat::Deploy(AOVController& PC)
             if (Hull == TEXT("carrier")) Point = FVector(-310000,-40000,12000);
             if (Hull == TEXT("assault")) Point = FVector(-295000,-25000 + 50000 * Assault++,6000);
         }
+        if (bDualFront) Point+=OVCampaignTactics::GateOrigin(Ship->TacticalWing);
         Ship->SetActorLocationAndRotation(Point,FRotator::ZeroRotator);
     }
     return Deployed.Num() > 0;
@@ -320,18 +340,11 @@ bool FOVCampaignCombat::Deploy(AOVController& PC)
 void FOVCampaignCombat::SetFortress(AOVController& PC, AOVShip* Ship, bool bFinal)
 {
     if (!Ship) return;
-    Fortress = Ship;
-    Ship->MoveSpeed = 0;
+    if (bDualFront && Ship->TacticalWing>0) SouthFortress=Ship;
+    else Fortress = Ship;
     Ship->ShipName = bFinal ? TEXT("오메가 중앙 성채") : TEXT("관문 전투 전초기지");
     Ship->SetAutomation(false,true);
-    if (auto* Core = LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Presentation/Base/SM_OV_Base_CoreHub_5x5x5.SM_OV_Base_CoreHub_5x5x5")))
-    {
-        const FBoxSphereBounds Bounds = Core->GetBounds();
-        const FVector Scale = Ship->Systems->Layout->LocalHalfExtent / Bounds.BoxExtent.ComponentMax(FVector::OneVector);
-        Ship->Hull->SetStaticMesh(Core);
-        Ship->Hull->EmptyOverrideMaterials();
-        Ship->Hull->SetRelativeTransform(FTransform(FQuat::Identity,-Bounds.Origin * Scale,Scale));
-    }
+    OVCampaignTactics::DressFortress(Ship);
     for (auto& State : PC.PointDefense->Ships) if (State.Ship == Ship)
     {
         State.RangeScale = 1;
@@ -367,6 +380,7 @@ void FOVCampaignCombat::SetFortress(AOVController& PC, AOVShip* Ship, bool bFina
 bool FOVCampaignCombat::SpawnWave(AOVController& PC)
 {
     ++Wave;
+    if (bDualFront) return DeployGates(PC);
     auto Enemy = [&](FName Hull, double X, double Y, double Z = 0)
     {
         auto* Ship = Spawn(PC,Hull,false,FVector(X,Y,Z) * 100.);
@@ -429,7 +443,11 @@ bool FOVCampaignCombat::SpawnWave(AOVController& PC)
         if (Stage==9 && Sector==FOVCampaignMap::Blockade && Front.bFlanked) return true;
         if (Stage==9 && Sector>=FOVCampaignMap::NorthFort)
         {
-            if (!Front.bJointAdvance && !Front.GateOpen() && !Enemy(TEXT("vector"),-880,50)) return false;
+            // An intact reserve can concentrate on a single approach. A pincer
+            // or an already breached gate denies the defenders this advantage.
+            if (!Front.bJointAdvance && !Front.GateOpen() &&
+                (!Enemy(TEXT("vector"),-880,50) || !Enemy(TEXT("bastion"),-520,320,100) ||
+                 !Enemy(TEXT("air_defense"),-350,-180,-75))) return false;
             return Enemy(TEXT("frigate"),-920,-290)!=nullptr;
         }
         if (Stage == 6 && PC.Campaign->Map.bAegisChallenge && PC.Campaign->Map.bFlanked)
@@ -464,6 +482,9 @@ bool FOVCampaignCombat::Start(AOVController& PC, int32 Chapter, int32 Objective,
     if (!PC.Campaign || Chapter < 1 || Chapter > 9 || !GrantScenarioFleet(PC)) return false;
     Stage = Chapter;
     Sector = BattleSector;
+    bDualFront = Stage==9 && Sector==FOVCampaignMap::NorthFort && PC.Campaign->Map.JointFronts();
+    North={};
+    South={};
     bActive = true;
     bFailed = bCleared = bEngaging = bWarned = false;
     bSurveyed = bCameraMoved = bQueued = bReached = false;
@@ -492,7 +513,13 @@ bool FOVCampaignCombat::Start(AOVController& PC, int32 Chapter, int32 Objective,
         PC.LastAction = TEXT("전술 편대 생성 실패 · 함선과 영웅 편제를 확인하세요.");
         return false;
     }
-    PC.FrameEngagement();
+    if (bDualFront)
+    {
+        UpdateFronts(PC);
+        FocusFront(PC,-1);
+        PC.bSimulationPaused=true;
+    }
+    else PC.FrameEngagement();
     if (Stage == 1 && PC.RangeCamera)
     {
         PC.CameraFocus = FVector(27000,-800,1800);
@@ -541,7 +568,8 @@ void FOVCampaignCombat::End(AOVController& PC)
     {
         AOVShip* Ship = PC.Ships[I];
         if (!IsValid(Ship)) continue;
-        if (!Ship->bFriendly || Ship == Fortress.Get())
+        Ship->TacticalWing=0;
+        if (!Ship->bFriendly || Ship == Fortress.Get() || Ship == SouthFortress.Get())
         {
             OVCampaignTactics::Retire(PC,Ship);
             continue;
@@ -560,6 +588,8 @@ void FOVCampaignCombat::End(AOVController& PC)
     Flagship.Reset();
     AirDefense.Reset();
     Fortress.Reset();
+    SouthFortress.Reset();
+    bDualFront=false;
     RepairTarget.Reset();
     SuspendedApproach.Reset();
     Retry.Reset();

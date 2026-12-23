@@ -126,7 +126,8 @@ void FOVCampaignCombat::Command(AOVController& PC)
     if (Stage == 7 && bStandalone && bQueued && !bBoarding && !PC.bSimulationPaused) SendTeam(PC);
     for (AOVShip* Ship : PC.Ships)
     {
-        if (!Alive(Ship) || Ship->IsHidden() || Ship == Fortress.Get() || !LineShip(Ship)) continue;
+        if (!Alive(Ship) || Ship->IsHidden() || Ship == Fortress.Get() || Ship == SouthFortress.Get() || !LineShip(Ship)) continue;
+        if (bDualFront && (!Ship->TacticalWing || (Ship->TacticalWing<0 ? North : South).Done())) continue;
         const bool bAlly = Ship->bFriendly;
         if (bAlly && (!Deployed.Contains(Ship) || !bEngaging || Ship->bPlayerHold || !Ship->IsMovementAutomatic())) continue;
         if (Stage == 7 && bStandalone && !bAlly && Ship == Flagship.Get())
@@ -169,12 +170,13 @@ void FOVCampaignCombat::Command(AOVController& PC)
         for (AOVShip* Other : PC.Ships)
         {
             if (!Alive(Other) || Other->bFriendly == bAlly || Other->IsHidden() || PC.Combat->IsDeparted(Other)) continue;
+            if (Other->TacticalWing!=Ship->TacticalWing) continue;
             if (Other == Flagship.Get() && bWeakened && (bLanded || !Other->Systems->bShieldActive)) continue;
             if (!bAlly && Other != Fortress.Get() && !Deployed.Contains(Other)) continue;
             double Score = FVector::DistSquared(Ship->GetActorLocation(),Other->GetActorLocation());
             if (Other == AirDefense.Get() && bWeakened) Score *= .25;
             if (Stage == 7 && bLaunched && Other == Flagship.Get()) Score *= .05;
-            if (Other == Fortress.Get()) Score *= Stage == 4 ? .35 : 2.;
+            if (Other == Fortress.Get() || Other == SouthFortress.Get()) Score *= Stage == 4 ? .35 : 2.;
             if (Other->HullDefinitionId == TEXT("assault") && Stage == 7) Score *= 4;
             if (Score < Best) {Target = Other; Best = Score;}
         }
@@ -185,6 +187,32 @@ void FOVCampaignCombat::Command(AOVController& PC)
         if (Stage == 7 && bAlly && bWeakened && Ship->AttackTarget == Target)
             PC.Combat->RequestFire(Ship,NAME_None);
         if (bHole) continue;
+        // Give each automatic gunship its own siege lane. Chasing the closest
+        // picket into one column puts escorts in the path of the main guns.
+        AOVShip* Bastion = Ship->TacticalWing > 0 ? SouthFortress.Get() : Fortress.Get();
+        if (Stage == 9 && bAlly && Alive(Bastion) && !Bastion->bFriendly &&
+            !Ship->bManualAttitude && Ship->Systems->CanMove())
+        {
+            int32 Lane = 0;
+            for (const auto& Entry : Deployed)
+            {
+                if (Entry.Get() == Ship) break;
+                if (Entry.IsValid() && Entry->TacticalWing == Ship->TacticalWing) ++Lane;
+            }
+            const double Angle = (Lane % 9 - 4) * .20;
+            const FVector Direction(-FMath::Cos(Angle),FMath::Sin(Angle),(Lane % 3 - 1)*.18 + Lane/9*.3);
+            const bool bVisible = PC.Combat->GetDetection(Ship,Bastion).bDetected;
+            const double Radius = bVisible ? 54000. : PC.Combat->Settings->GuaranteedRange * .95;
+            const FVector Station = Bastion->GetActorLocation() + Direction.GetSafeNormal()*Radius;
+            if (FVector::DistSquared(Ship->GetActorLocation(),Station)>FMath::Square(3500.))
+                Ship->SetDestination(Station);
+            else
+            {
+                Ship->StopMovement();
+                Ship->bHold = false; // Allow fire control to turn onto the target at station.
+            }
+            continue;
+        }
         const FVector Offset = Ship->GetActorLocation() - Target->GetActorLocation();
         // The starter corvettes and frigate have no scanner room. Close to the
         // calibrated guaranteed-detection distance when no ally shares a contact.
@@ -513,6 +541,11 @@ void FOVCampaignCombat::Step(AOVController& PC, float GameDelta)
     for (AOVShip* Ship : PC.Ships)
     {
         if (!Alive(Ship) || PC.Combat->IsDeparted(Ship) || Ship->IsHidden()) continue;
+        // Carried ships inherit their host's wing at deployment. Count them
+        // as active combatants only after launch, before checking for defeat.
+        if (bDualFront && Ship->TacticalWing && Ship->bFriendly && Ship!=Fortress.Get() &&
+            Ship!=SouthFortress.Get() && !Ship->HangarHost.IsValid() && !Ship->bUnderBaseControl)
+            Deployed.AddUnique(Ship);
         if (!Ship->bFriendly)
         {
             ++Targets;
@@ -532,8 +565,9 @@ void FOVCampaignCombat::Step(AOVController& PC, float GameDelta)
         return;
     }
     bCleared = Wave > 0 && Targets == 0;
-    if (Fortress.IsValid() && !Fortress->bFriendly)
-        bCleared = Fortress->Systems->bWrecked;
+    if (bDualFront) UpdateFronts(PC);
+    else if (Fortress.IsValid() && Stage!=4)
+        bCleared = Fortress->Systems->bWrecked || Fortress->Systems->bNeutral || Fortress->bFriendly;
     if (Stage == 4 && Fortress.IsValid() && Fortress->Systems->bWrecked) bFailed = true;
     // SCN-04 can still be won with the prize after losing the escort.
     const bool bBoardingRescue = Stage == 7 && bStandalone && (bWeakened || bCaptured);
@@ -556,6 +590,11 @@ bool FOVCampaignCombat::Action(AOVController& PC, FName Name)
 {
     using namespace OVCampaignTactics;
     if (!bActive) return false;
+    if (bDualFront && (Name=="CampNorth" || Name=="CampSouth"))
+    {
+        FocusFront(PC,Name=="CampNorth" ? -1 : 1);
+        return true;
+    }
     if (Name == TEXT("CampRetry"))
     {
         if (Retry.IsEmpty()) return false;
@@ -629,6 +668,7 @@ bool FOVCampaignCombat::Action(AOVController& PC, FName Name)
     {
         auto* Ship = Weak.Get();
         if (!Alive(Ship) || (Ship->HullDefinitionId == TEXT("repair") && !bHole)) continue;
+        if (bDualFront && (Ship->TacticalWing<0 ? North : South).Done()) continue;
         Ship->bPlayerHold = false;
         Ship->SetAutomation(true,LineShip(Ship));
         if (Ship->Systems->Layout->bAllowAircraftOperations && Name != TEXT("CampOrbit"))
@@ -655,6 +695,7 @@ FString FOVCampaignCombat::Caption(FName Name) const
         if (bLanded) return bLifeDisabled ? TEXT("함교 점령") : TEXT("생명 유지실 공작");
         return bBoarding ? TEXT("접안 진행 중") : TEXT("강습선 돌입");
     }
+    if (Name == TEXT("CampEngage") && bDualFront) return North.Done() || South.Done() ? TEXT("남은 전대 집중 공격") : TEXT("양익 동시 공격");
     if (Name == TEXT("CampEngage")) return TEXT("전투함 집중 공격");
     return {};
 }
@@ -662,6 +703,8 @@ FString FOVCampaignCombat::Caption(FName Name) const
 FString FOVCampaignCombat::Status() const
 {
     if (bFailed) return TEXT("임무 전력 상실 · 교전 재도전");
+    if (bDualFront) return North.Done() ? TEXT("남익 교전 중 · 남익을 눌러 지휘하세요") :
+        South.Done() ? TEXT("북익 교전 중 · 북익을 눌러 지휘하세요") : TEXT("북익과 남익이 같은 시간에 교전합니다");
     if (Stage == 1 && !bReached) return Report;
     if (Stage == 7) return Report;
     if (Stage == 5 && bCleared) return bRepairOrdered ? Report : TEXT("구역 확보 · 손상된 전투함 수리 필요");

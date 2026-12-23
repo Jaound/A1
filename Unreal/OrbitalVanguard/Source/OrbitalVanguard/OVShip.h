@@ -98,6 +98,9 @@ public:
     /** Optional imported presentation mesh; never changes combat or selection bounds. */
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) FName HullDefinitionId;
     FGuid BaseVesselId;
+    // Temporary local battle space. The campaign owns this assignment and its save record.
+    int8 TacticalWing=0; // -1 north, +1 south, 0 ordinary shared field
+    bool InTacticalBounds(const FVector& Point) const { return !TacticalWing || Point.Y*TacticalWing>=100000.; }
     TWeakObjectPtr<class AOVBasePresentation> TrialStation;
     bool bUnderBaseControl=false;
     void ApplyPresentationHull(FName DefinitionId);

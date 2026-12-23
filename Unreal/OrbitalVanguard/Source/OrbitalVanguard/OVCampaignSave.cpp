@@ -69,6 +69,7 @@ void FOVCampaign::Serialize(FArchive& Ar,AOVController& PC)
     }
     Industry.Serialize(Ar,PC);
     if(!Ar.IsError()) Map.SerializeFront(Ar);
+    if(!Ar.IsError()) Combat.SerializeFronts(Ar,PC);
     if(Ar.IsError()) UE_LOG(LogTemp,Warning,TEXT("SOLARIS archive: invalid station at C%d.%d"),Chapter,Objective);
 }
 

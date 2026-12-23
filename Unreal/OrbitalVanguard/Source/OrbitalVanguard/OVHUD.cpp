@@ -35,6 +35,7 @@ FString Facility(EOVFacilityType T) {
 void AOVHUD::DrawPanelFrame(float X,float Y,float W,float H,FLinearColor Fill,FLinearColor AccentColor,bool bTopAccent,bool bCorners,bool bShadow)
 {
  if(W<=0.f||H<=0.f)return;
+ if(bCollectLabelObstacles)WorldLabelObstacles.Emplace(FVector2D(X,Y),FVector2D(X+W,Y+H));
  if(bShadow) DrawRect(FLinearColor(0.f,0.f,0.01f,.42f),X+3.f,Y+4.f,W,H);
  DrawRect(Fill,X,Y,W,H);
  // Crisp 1px metallic tactical border
@@ -1015,7 +1016,12 @@ void AOVHUD::DrawHUD()
   Canvas->Canvas->PopTransform();return;
  }
  if(IsDebriefOpen()) { DrawDebrief(); Canvas->Canvas->PopTransform(); return; }
- DrawPlayHUD(); if(PC->Campaign) DrawCampaignOrders(); DrawFacilityAlerts(); DrawWorldIndicators(); DrawPhase2C(); DrawMission();
+ WorldLabelObstacles.Reset();
+ {
+  TGuardValue<bool> Collect(bCollectLabelObstacles,true);
+  DrawPlayHUD(); if(PC->Campaign) DrawCampaignOrders(); DrawFacilityAlerts();
+ }
+ DrawWorldIndicators(); DrawPhase2C(); DrawMission();
  DrawBattleNotices();
  DrawPinned();
  if(!PC->bDeveloperMode) { DrawDetails(); DrawInterior(); if(!bStarMapOpen)DrawShipOperations(); DrawStarMap(); }

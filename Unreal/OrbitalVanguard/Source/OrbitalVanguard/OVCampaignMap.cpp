@@ -205,6 +205,34 @@ bool FOVCampaignMap::Travel(int32 To, int32 Chapter)
     return true;
 }
 
+FString FOVCampaignMap::PincerRestriction() const
+{
+    if (!bDirector || (!bTwoWings && !bGuided)) return TEXT("정규 전역과 오메가 총공세에서 협공할 수 있습니다.");
+    if (bJointAdvance || InTransit() || BattleSector!=INDEX_NONE || StoppedAtGate())
+        return TEXT("현재 작전을 마친 뒤 협공할 수 있습니다.");
+    if (GateOpen()) return TEXT("한쪽 요새가 이미 열려 있습니다.");
+    if (bGuided && (!bFinalUnlocked || Sites[Vega].bHostile || Sites[Helix].bHostile))
+        return TEXT("베가와 헬릭스 해방 · 최종 공세 승인 필요");
+    if (bTwoWings)
+    {
+        if (FleetSector!=(bSouthWing ? HelixStaging : VegaStaging) ||
+            ReserveSector!=(bSouthWing ? VegaStaging : HelixStaging))
+            return TEXT("양쪽 전진 기지에 집결한 상태에서 협공을 시작하세요.");
+    }
+    else if (FleetSector!=VegaStaging && FleetSector!=HelixStaging)
+        return TEXT("S4-G3 또는 S5-G3에 함대를 집결하세요.");
+    for (const int32 I : {VegaStaging,HelixStaging,GatePeer(NorthFort),GatePeer(SouthFort)})
+        if (Sites[I].bHostile || RaidTarget==I) return TEXT("양쪽 집결지와 동부 관문의 적을 먼저 격퇴하세요.");
+    return {};
+}
+
+float FOVCampaignMap::JointTravelTime() const
+{
+    // Both fronts use the same slowest hull and equal-length approaches.
+    return (bTwoWings ? 0.f : LegTime(VegaStaging,HelixStaging)) +
+        LegTime(VegaStaging,GatePeer(NorthFort)) + LegTime(GatePeer(NorthFort),NorthFort);
+}
+
 void FOVCampaignMap::Arrive(int32 Chapter)
 {
     const int32 From=FleetSector, To=Destination;
@@ -219,6 +247,44 @@ void FOVCampaignMap::Arrive(int32 Chapter)
         SelectedSector=Blockade;
         Notice=TEXT("철혈 증원 차단 · 서부 봉쇄선으로 진입하세요.");
         if (bAegisChallenge || FleetSector==To) return;
+    }
+    if (bGuided && bJointAdvance)
+    {
+        // The regular campaign has one fleet. Before the parallel approach, one
+        // wing takes the S4-G3 / S5-G3 lane. Reverse all legs if both withdraw.
+        if (bRetreating)
+        {
+            bRetreating=false;
+            ReturnGate=INDEX_NONE;
+            ReserveSector=GatePeer(SouthFort);
+            Travel(VegaStaging,Chapter);
+            Notice=TEXT("양익 도약 완료 · 전진 기지로 복귀 중");
+            return;
+        }
+        if (From==GatePeer(NorthFort) && FleetSector==VegaStaging)
+        {
+            FleetSector=HelixStaging;
+            ReserveSector=VegaStaging;
+            Travel(VegaStaging,Chapter);
+            Notice=TEXT("남익 복귀 중 · 베가에서 전대 합류");
+            return;
+        }
+        if (FleetSector==VegaStaging && ReserveSector==VegaStaging)
+        {
+            bJointAdvance=false;
+            bAcknowledged=false;
+            SelectedSector=FleetSector;
+            Notice=TEXT("양익 후퇴 완료 · 베가에서 재집결했습니다.");
+            return;
+        }
+        if (FleetSector==VegaStaging || FleetSector==HelixStaging)
+        {
+            FleetSector=VegaStaging;
+            ReserveSector=HelixStaging;
+            Travel(NorthFort,Chapter);
+            Notice=TEXT("전대 분리 완료 · 양쪽 동부 관문에 접근 중");
+            return;
+        }
     }
     if (bRetreating)
     {
@@ -240,10 +306,9 @@ void FOVCampaignMap::Arrive(int32 Chapter)
         Notice=TEXT("시그너스 S2-G2 도착 · S3-G2로 도약해 봉쇄선의 증원을 차단하세요.");
         return;
     }
-    if (bTwoWings && bJointAdvance && FleetSector==WingGate())
+    if (bJointAdvance && !bSouthWing && (FleetSector==GatePeer(NorthFort) || FleetSector==NorthFort))
     {
-        // Both wings have completed the same 30 s approach and 35 s jump.
-        ReserveSector=bSouthWing ? NorthFort : SouthFort;
+        ReserveSector=FleetSector==NorthFort ? SouthFort : GatePeer(SouthFort);
         Sites[ReserveSector].bSeen=true;
     }
     if (Sites[FleetSector].bHostile)
@@ -254,7 +319,8 @@ void FOVCampaignMap::Arrive(int32 Chapter)
             ReturnGate=From;
             bInterdicted|=FleetSector==Blockade;
             bAcknowledged=false;
-            Notice=TEXT("FTL 차단 · 적 요새에서 2,000 m 밖에 정지했습니다.");
+            Notice=JointFronts() ? TEXT("양익 동시 차단 · 두 요새에서 각 2,000 m 밖에 정지했습니다.") :
+                TEXT("FTL 차단 · 적 요새에서 2,000 m 밖에 정지했습니다.");
         }
         else Notice=TEXT("철혈 방어선 발견 · 교전하거나 다른 항로를 선택하세요.");
         SelectedSector=FleetSector;
@@ -377,16 +443,24 @@ bool FOVCampaignMap::Action(FName Command, int32 Chapter)
                 TEXT("본거지 강습 · 관문을 돌파해 중앙 코어를 파괴하세요.");
             return true;
         }
-        if (bTwoWings && (Command=="MapNorthWing" || Command=="MapSouthWing" || Command=="MapPincer"))
+        if (Command=="MapPincer")
+        {
+            const FString Reason=PincerRestriction();
+            if (!Reason.IsEmpty()) return Reject(Reason);
+            if (bTwoWings && bSouthWing) Swap(FleetSector,ReserveSector);
+            bSouthWing=false;
+            const int32 Next=bTwoWings ? NorthFort : FleetSector==VegaStaging ? HelixStaging : VegaStaging;
+            if (!Travel(Next,Chapter)) return false;
+            if (bGuided) ReserveSector=FleetSector;
+            bJointAdvance=true;
+            SelectedSector=NorthFort;
+            Notice=bTwoWings ? TEXT("양익 동시 출격 · 북서·남서 요새로 접근 중") :
+                TEXT("함대 분리 · 한 전대를 반대편 집결지로 전개 중");
+            return true;
+        }
+        if (bTwoWings && (Command=="MapNorthWing" || Command=="MapSouthWing"))
         {
             const bool bSouth=Command=="MapSouthWing";
-            if (Command=="MapPincer")
-            {
-                if (GateOpen() || bJointAdvance || FleetSector!=(bSouthWing ? HelixStaging : VegaStaging) ||
-                    ReserveSector!=(bSouthWing ? VegaStaging : HelixStaging))
-                    return Reject(TEXT("양쪽 전진 기지에 집결한 상태에서 협공을 시작하세요."));
-                bJointAdvance=true;
-            }
             if (bSouth!=bSouthWing)
             {
                 Swap(FleetSector,ReserveSector);
@@ -394,12 +468,6 @@ bool FOVCampaignMap::Action(FName Command, int32 Chapter)
                 if (RestoreWingInterdiction(*this)) return true;
             }
             SelectedSector=FrontGoal();
-            if (Command=="MapPincer")
-            {
-                if (Travel(SelectedSector,Chapter)) return true;
-                bJointAdvance=false;
-                return false;
-            }
             Notice=bSouthWing ? TEXT("남익 지휘 · 헬릭스 항공전대") : TEXT("북익 지휘 · 베가 전함전대");
             return true;
         }
@@ -412,11 +480,14 @@ bool FOVCampaignMap::Action(FName Command, int32 Chapter)
     }
     if (Command=="MapRetreat" && StoppedAtGate() && bAcknowledged)
     {
-        bJointAdvance=false;
+        // Independent wings can retreat separately. A split regular fleet
+        // returns together before resuming its ordinary single-fleet route.
+        if (bTwoWings) bJointAdvance=false;
         TransitTo=Destination=ReturnGate;
         bRetreating=true;
         LegSeconds=Remaining=bAegisChallenge?30.f:35.f;
-        Notice=TEXT("긴급 후퇴 충전 · 일시정지를 풀면 시간이 흐릅니다.");
+        Notice=bJointAdvance ? TEXT("양익 후퇴 · 35초 도약 후 베가에서 다시 합류합니다.") :
+            TEXT("긴급 후퇴 충전 · 일시정지를 풀면 시간이 흐릅니다.");
         return true;
     }
     if ((Command=="MapAttack" || Command=="MapGo") && At>=Omega && At<NorthFort && !GateOpen())
@@ -424,12 +495,13 @@ bool FOVCampaignMap::Action(FName Command, int32 Chapter)
     const bool bLocalDefense=Command=="MapAttack" && At==FleetSector && At==RaidTarget && !Site.bHostile;
     if ((Command=="MapAttack" || Command=="MapGo") && At>=Omega && !bFinalUnlocked && !bLocalDefense)
         return Reject(TEXT("아이기스 봉쇄를 해제한 뒤 코어 IV와 초대형 조선소·접안 모듈을 완성하세요."));
-    if (Command=="MapAttack" && bDirector && !InTransit() && FleetSector==At &&
+    if (Command=="MapAttack" && bDirector && !InTransit() &&
+        (FleetSector==At || (JointFronts() && At==SouthFort)) &&
         (Site.bHostile || At==RaidTarget) && (!StoppedAtGate() || bAcknowledged))
     {
-        BattleSector=At;
+        BattleSector=FleetSector;
         ReturnGate=INDEX_NONE;
-        Notice=Title(At)+TEXT(" · 전술 교전 개시");
+        Notice=JointFronts() ? TEXT("양익 교전 개시 · 두 요새를 동시에 돌파하세요.") : Title(At)+TEXT(" · 전술 교전 개시");
         return true;
     }
     if (StoppedAtGate()) return Reject(TEXT("먼저 관문 차단을 확인하고 후퇴 또는 교전을 선택하세요."));
@@ -578,7 +650,9 @@ void FOVCampaignMap::AdvanceDirector(float Seconds)
 {
     if (!bDirector || bTwoWings || StoppedAtGate() || BattleSector!=INDEX_NONE || bRetreating) return;
     RaidSeconds-=Seconds;
-    if (RaidSeconds>0) return;
+    // A strategic raid cannot take over a committed two-front operation.
+    // Its timer still elapses and overdue raids resolve once the fleet is free.
+    if (RaidSeconds>0 || bJointAdvance) return;
     if (RaidTarget==INDEX_NONE)
     {
         int32 LowestDefense=MAX_int32;
@@ -650,6 +724,29 @@ void FOVCampaignMap::Advance(float GameSeconds, int32 Chapter)
         if (I==Belt) Deliveries+=Loads;
         if (I==Belt && Deliveries==1 && !bAutoPause) Notice=TEXT("첫 셔틀 하역 완료 · 보급 회랑 운항 중");
     }
+}
+
+void FOVCampaignMap::ResolveJointBattle(bool bNorthWon, bool bSouthWon)
+{
+    if (BattleSector!=NorthFort || !JointFronts()) return;
+    Sites[NorthFort].bHostile=!bNorthWon;
+    Sites[SouthFort].bHostile=!bSouthWon;
+    const int32 NorthAt=bNorthWon ? NorthFort : VegaStaging;
+    const int32 SouthAt=bSouthWon ? SouthFort : HelixStaging;
+    const bool bCommandSouth=!bNorthWon && bSouthWon;
+    FleetSector=bCommandSouth ? SouthAt : NorthAt;
+    ReserveSector=bCommandSouth ? NorthAt : SouthAt;
+    bSouthWing=bTwoWings && bCommandSouth;
+    BattleSector=TransitTo=Destination=ReturnGate=INDEX_NONE;
+    LegSeconds=Remaining=0.f;
+    bJointAdvance=bRetreating=bAcknowledged=bAutoPause=false;
+    Notice=Pincer() ? TEXT("양쪽 요새 돌파 · 전대 합류 완료") :
+        bNorthWon ? TEXT("북익 돌파 · 남익 패퇴 · 북서 요새에서 진격 가능") :
+        bSouthWon ? TEXT("남익 돌파 · 북익 패퇴 · 남서 요새에서 진격 가능") :
+        TEXT("양익 패퇴 · 전진 기지로 복귀했습니다.");
+    RefreshObjectives();
+    CheckEnding();
+    SelectedSector=FrontGoal();
 }
 
 void FOVCampaignMap::ResolveBattle(bool bWon)
@@ -770,6 +867,30 @@ void FOVCampaignMap::StartOmega()
     Notice=TEXT("북익과 남익이 집결했습니다. 공격 방향을 정하세요.");
 }
 
+// Guided split and reunion legs fit the original front save record. Distinguish
+// a wing crossing to its rally point from one returning to a waiting sister fleet.
+bool FOVCampaignMap::IsValidGuidedAdvance() const
+{
+    if (!bGuided || bSouthWing || !bDirector || GateOpen() || Sites[Vega].bHostile || Sites[Helix].bHostile)
+        return false;
+    if (!InTransit())
+        return JointFronts() && ((StoppedAtGate() && BattleSector==INDEX_NONE) ||
+            (!StoppedAtGate() && BattleSector==NorthFort));
+    if (BattleSector!=INDEX_NONE) return false;
+    const int32 NorthExit=GatePeer(NorthFort), SouthExit=GatePeer(SouthFort);
+    if (bRetreating)
+        return JointFronts() && TransitTo==NorthExit && Destination==NorthExit;
+    if (ReturnGate!=INDEX_NONE) return false;
+    if (Destination==NorthFort)
+        return (FleetSector==VegaStaging && TransitTo==NorthExit && ReserveSector==HelixStaging) ||
+            (FleetSector==NorthExit && TransitTo==NorthFort && ReserveSector==SouthExit);
+    if (Destination!=TransitTo) return false;
+    if (FleetSector==NorthExit) return TransitTo==VegaStaging && ReserveSector==SouthExit;
+    if (FleetSector==HelixStaging) return TransitTo==VegaStaging &&
+        (ReserveSector==HelixStaging || ReserveSector==VegaStaging);
+    return FleetSector==VegaStaging && TransitTo==HelixStaging && ReserveSector==VegaStaging;
+}
+
 // Kept at the end of the payload to read the first playtest's original archives.
 void FOVCampaignMap::SerializeFront(FArchive& Ar)
 {
@@ -783,7 +904,7 @@ void FOVCampaignMap::SerializeFront(FArchive& Ar)
     uint32 Marker=0x534F4C32;
     Ar << Marker << bSouthWing << bJointAdvance << ReserveSector << bFlagshipDown << bHunt;
     if (Marker!=0x534F4C32 || ReserveSector<0 || ReserveSector>=Sectors ||
-        (bFlagshipDown && Sites[Flagship].bHostile) || (bJointAdvance && !bTwoWings))
+        (bFlagshipDown && Sites[Flagship].bHostile) || (bJointAdvance && !bTwoWings && !IsValidGuidedAdvance()))
         Ar.SetError();
     // Older records can already be on the reserve side without a return gate.
     if (Ar.IsLoading() && !Ar.IsError()) RestoreWingInterdiction(*this);
@@ -792,6 +913,8 @@ void FOVCampaignMap::SerializeFront(FArchive& Ar)
 int32 FOVCampaignMap::FrontGoal() const
 {
     if (StoppedAtGate() || BattleSector!=INDEX_NONE) return BattleSector!=INDEX_NONE ? BattleSector : FleetSector;
+    if (bGuided && bJointAdvance && InTransit())
+        return bRetreating || (Destination==VegaStaging && ReserveSector!=HelixStaging) ? VegaStaging : NorthFort;
     if (bTwoWings) return Sites[WingGate()].bHostile ? WingGate() : Omega;
     if (RaidTarget!=INDEX_NONE) return RaidTarget;
     if (Directive==EDirective::Logistics && Sites[Vega].bHostile) return Vega;

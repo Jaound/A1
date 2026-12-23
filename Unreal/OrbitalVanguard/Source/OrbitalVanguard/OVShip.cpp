@@ -436,7 +436,7 @@ FVector AOVShip::GetWeaponMuzzleWorld(FName MountId) const
 
 void AOVShip::SetDestination(const FVector& Location)
 {
-    if (!Location.ContainsNaN() && !bFTLCharging && Systems && Systems->CanMove())
+    if (!Location.ContainsNaN() && InTacticalBounds(Location) && !bFTLCharging && Systems && Systems->CanMove())
     {
         bPlayerHold = false;
         Destination = Location;

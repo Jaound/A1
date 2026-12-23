@@ -414,4 +414,117 @@ bool FOVSolarisWingRetreatTest::RunTest(const FString&)
         !M.StoppedAtGate() && !M.Notice.Contains(TEXT("비콘")) && M.IsValid());
     return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVSolarisJointOutcomeTest,"OrbitalVanguard.Campaign.Atlas.JointOutcome",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+
+bool FOVSolarisJointOutcomeTest::RunTest(const FString&)
+{
+    using FMap=FOVCampaignMap;
+    FMap M;
+    M.StartOmega();
+    TestTrue(TEXT("Coordinated jump"),M.Action("MapPincer",9));
+    M.Advance(M.JointTravelTime(),9);
+    TestTrue(TEXT("Both fronts intercepted"),M.JointFronts() && M.StoppedAtGate());
+    M.ResolveJointBattle(true,true);
+    TestFalse(TEXT("Cannot resolve before combat starts"),M.GateOpen());
+    M.bAutoPause=false;
+    TestTrue(TEXT("One acknowledgement commits both fronts"),M.Action("MapConfirm",9) &&
+        M.Action("MapSector39",9) && M.Action("MapAttack",9) && M.BattleSector==FMap::NorthFort);
+    for (bool bNorth : {false,true})
+    for (bool bSouth : {false,true})
+    {
+        FMap Outcome=M;
+        Outcome.ResolveJointBattle(bNorth,bSouth);
+        Outcome.ResolveJointBattle(!bNorth,!bSouth);
+        TestTrue(TEXT("Only cleared fortresses fall once"),Outcome.Sites[FMap::NorthFort].bHostile!=bNorth &&
+            Outcome.Sites[FMap::SouthFort].bHostile!=bSouth && Outcome.Pincer()==(bNorth && bSouth));
+        TestTrue(TEXT("No stale combat or interception"),Outcome.IsValid() && !Outcome.bJointAdvance &&
+            Outcome.BattleSector==INDEX_NONE && !Outcome.StoppedAtGate() && !Outcome.InTransit());
+        const int32 Lead=bNorth ? FMap::NorthFort : bSouth ? FMap::SouthFort : FMap::VegaStaging;
+        const int32 Other=bNorth && bSouth ? FMap::SouthFort : bSouth ? FMap::VegaStaging : FMap::HelixStaging;
+        TestTrue(TEXT("Choose a successful wing for the next operation"),
+            Outcome.FleetSector==Lead && Outcome.ReserveSector==Other && Outcome.bSouthWing==(!bNorth && bSouth));
+        if (bNorth || bSouth)
+            TestTrue(TEXT("Victorious wing can move on"),Outcome.FrontGoal()==FMap::Omega && Outcome.Action("MapGo",9));
+        else TestTrue(TEXT("Failed wings may try again"),Outcome.Action("MapPincer",9));
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOVSolarisGuidedPincerTest,"OrbitalVanguard.Campaign.Atlas.GuidedPincer",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+
+bool FOVSolarisGuidedPincerTest::RunTest(const FString&)
+{
+    using FMap=FOVCampaignMap;
+    auto Reload=[](FMap& M,bool bGuided=true)
+    {
+        TArray<uint8> Save;
+        FMemoryWriter Out(Save);
+        M.Serialize(Out);
+        M.SerializeFront(Out);
+        FMemoryReader In(Save);
+        FMap Read;
+        Read.bGuided=bGuided;
+        Read.Serialize(In);
+        Read.SerializeFront(In);
+        if (Out.IsError() || In.IsError() || !In.AtEnd() || !Read.IsValid()) return false;
+        M=Read;
+        return true;
+    };
+    FMap Start;
+    Start.StartSandbox();
+    Start.bGuided=true;
+    Start.bFinalUnlocked=false;
+    Start.CoreTier=4;
+    Start.FleetSector=FMap::VegaStaging;
+    Start.Sites[FMap::Blockade].bHostile=false;
+    Start.Sites[FMap::Vega].bHostile=false;
+    TestFalse(TEXT("No pincer without clearance"),Start.Action("MapPincer",9));
+    Start.bFinalUnlocked=true;
+    TestFalse(TEXT("Both industrial hubs required"),Start.Action("MapPincer",9));
+    Start.Sites[FMap::Helix].bHostile=false;
+    Start.RaidTarget=FMap::GatePeer(FMap::SouthFort);
+    TestFalse(TEXT("Threat at either approach blocks the order"),Start.Action("MapPincer",9));
+    Start.RaidTarget=INDEX_NONE;
+    Start.FleetSector=FMap::Home;
+    TestFalse(TEXT("No instant staging from home"),Start.Action("MapPincer",9));
+    for (const int32 From : {FMap::VegaStaging,FMap::HelixStaging})
+    {
+        FMap M=Start;
+        M.FleetSector=From;
+        M.SlowestSpeed=50.f;
+        TestTrue(TEXT("Deploy from either rally point"),M.Action("MapPincer",9) && M.JointTravelTime()==130.f);
+        M.Advance(34.f,9);
+        TestTrue(TEXT("Actual FTL split"),M.FleetSector==From && M.ReserveSector==From &&
+            M.Remaining==1.f && Reload(M));
+        TestFalse(TEXT("Free campaign rejects split save"),Reload(M,false));
+        M.Advance(1.f,9);
+        TestTrue(TEXT("Parallel approach after rendezvous"),M.FleetSector==FMap::VegaStaging &&
+            M.ReserveSector==FMap::HelixStaging && M.Remaining==60.f && Reload(M));
+        M.Advance(60.f,9);
+        TestTrue(TEXT("Both wings reach their jump gates"),M.FleetSector==FMap::GatePeer(FMap::NorthFort) &&
+            M.ReserveSector==FMap::GatePeer(FMap::SouthFort) && M.Remaining==35.f && Reload(M));
+        M.Advance(35.f,9);
+        M.bAutoPause=false;
+        TestTrue(TEXT("Both gates pause together"),M.JointFronts() && M.StoppedAtGate() && Reload(M));
+        TestFalse(TEXT("No attack without confirmation"),M.Action("MapAttack",9));
+        TestTrue(TEXT("Confirm joint interception"),M.Action("MapConfirm",9));
+        FMap Retreat=M;
+        TestTrue(TEXT("Full withdrawal starts"),Retreat.Action("MapRetreat",9) && Reload(Retreat));
+        Retreat.Advance(35.f,9);
+        TestTrue(TEXT("Approach legs are charged on return"),Retreat.Remaining==60.f && Reload(Retreat));
+        Retreat.Advance(60.f,9);
+        TestTrue(TEXT("Reunion requires final inter-system leg"),Retreat.Remaining==35.f && Reload(Retreat));
+        Retreat.Advance(35.f,9);
+        TestTrue(TEXT("Regular orders restored after withdrawal"),!Retreat.InTransit() && !Retreat.bJointAdvance &&
+            !Retreat.StoppedAtGate() && Retreat.FleetSector==FMap::VegaStaging && Retreat.Action("MapPincer",9));
+        TestTrue(TEXT("Dual assault persists in guided save"),M.Action("MapAttack",9) && Reload(M) &&
+            M.JointFronts() && M.BattleSector==FMap::NorthFort && !M.bTwoWings);
+        M.ResolveJointBattle(false,true);
+        TestTrue(TEXT("Guided survivors enter through south"),M.FleetSector==FMap::SouthFort && !M.bSouthWing &&
+            M.GateOpen() && !M.Pincer() && M.Action("MapGo",9));
+    }
+    return true;
+}
 #endif

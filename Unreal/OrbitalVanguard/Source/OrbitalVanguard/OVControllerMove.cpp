@@ -55,7 +55,7 @@ bool AOVController::IsMoveValid() const
     {
         if (!CanIssueMove(Ship)) continue;
         const FVector Point = MoveDestinationFor(Ship);
-        if (FMath::Abs(Point.X) > CommandXY() + .01 || FMath::Abs(Point.Y) > CommandXY() + .01 ||
+        if (!Ship->InTacticalBounds(Point) || FMath::Abs(Point.X) > CommandXY() + .01 || FMath::Abs(Point.Y) > CommandXY() + .01 ||
             Point.Z < CommandMinZ() - .01 || Point.Z > CommandMaxZ() + .01) return false;
     }
     return !Selection.IsEmpty();
@@ -65,6 +65,10 @@ FString AOVController::MoveHint() const
 {
     if (!CanIssueMove(Selected)) return TEXT("선택한 함선 이동 불가");
     if (MoveAnchor == EMoveAnchor::InvalidRay) return TEXT("시점을 위에서 내려다보세요");
+    if (Selected->TacticalWing)
+        for (const AOVShip* Ship : Selection)
+            if (CanIssueMove(Ship) && !Ship->InTacticalBounds(MoveDestinationFor(Ship)))
+                return TEXT("관문 사이를 이동할 수 없습니다 · 같은 전대 안에서 지정하세요");
     if (MoveAnchor == EMoveAnchor::Outside || !IsMoveValid()) return TEXT("전장 경계 초과 · 안쪽을 지정하세요");
     switch (MoveAnchor)
     {

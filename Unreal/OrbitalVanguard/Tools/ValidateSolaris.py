@@ -166,13 +166,33 @@ def play():
         check("two interceptions",state()[3]=="38" and state()[28]=="39" and state()[21]=="1")
         order("MapConfirm","MapAttack")
         pc.step_simulation(.1)
-        check("real northern battle",state()[7]=="1" and state()[6]=="0")
-        engage(160)
-        check("north win and handoff",state()[16]=="1" and state()[3]=="39" and state()[21]=="1")
-        order("Save","LoadBattle")
-        check("southern handoff restored",state()[21]=="1" and state()[27]=="1" and state()[28]=="38")
-        order("MapConfirm","MapAttack")
-        pc.step_simulation(.1)
+        check("both gates in the same tactical session",state()[7]=="1" and state()[6]=="0" and pc.simulation_paused)
+        def deployed():
+            return [(s.get_editor_property("ship_name"),s.get_actor_location()) for s in pc.ships if s]
+        def near(ships,sign):
+            return [(name,p) for name,p in ships if sign*p.y>100000]
+        def advancing(ships,sign):
+            return sum(p.x>-155000 for _,p in near(ships,sign))
+        before=deployed()
+        for side in (-1,1):
+            check("fortress and wing present "+str(side),len(near(before,side))>=7 and
+                  any("관문 요새" in name for name,_ in near(before,side)))
+        order("CampSouth")
+        check("southern camera",pc.camera_focus.y>100000)
+        order("CampNorth","CampEngage")
+        check("northern camera and held clock",pc.camera_focus.y<-100000 and pc.simulation_paused)
+        yield from photo("Review-North")
+        speed()
+        run_for(20)
+        after=deployed()
+        for side in (-1,1):
+            check("both formations advance on one clock "+str(side),advancing(after,side)>advancing(before,side))
+        order("CampSouth","Save","LoadBattle")
+        check("live two-front restore",pc.simulation_paused and state()[7]=="1" and pc.camera_focus.y>100000)
+        restored=deployed()
+        check("all tactical locations preserved",len(restored)==len(after) and all(
+            name==other and (p-q).length()<1 for (name,p),(other,q) in zip(after,restored)))
+        yield from photo("Review-South")
         engage(160)
         check("wings united",state()[17]=="1" and state()[8:10]==["0","0"])
         jump(34,50)
@@ -180,6 +200,7 @@ def play():
         pc.step_simulation(.1)
         engage(180)
         report["omega"]=pc.campaign_report()
+        check("central citadel conquered after reunion",state()[7]=="0" and state()[3]=="34" and state()[17]=="1")
         check("three shields and core destroyed",state()[8:10]==["1","0"])
     if "-OVSolarisSample" in cmd:
         # The test runner supplies the same read-only sample as the package.
@@ -194,7 +215,7 @@ def play():
         check("sample preserved",seed.read_bytes()==original)
         return
     if "-OVWings" in cmd:
-        wings()
+        yield from wings()
         return
     if "-OVSolarisPursuit" in cmd:
         # Replay from an actual C08 handover. Do not grant resources, skip
@@ -358,7 +379,7 @@ def play():
             run_for(1)
         check("aegis victory",state()[8]=="1")
         yield
-        wings()
+        yield from wings()
         return
     if "-OVResumeBoarding" in cmd:
         order("Load")

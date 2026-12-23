@@ -52,11 +52,13 @@ const FOVTransmission& FOVCampaign::Brief() const
     static const FOVTransmission Vega={TEXT("베가   성운 광맥 확보"),TEXT("S4-A의 방어대를 격파하고 자원 전초와 셔틀을 배치하세요."),TEXT("최고급 광석을 보내면 대형 건조대를 올릴 수 있습니다."),TEXT("Atlas"),TEXT("베가로 이동"),1};
     static const FOVTransmission Helix={TEXT("헬릭스   대각선 침투"),TEXT("S2-G4에서 S5-G2로 도약해 특이점 외곽의 적을 치세요."),TEXT("호를 그리며 전진하세요. 중심에서 1.8km는 위험합니다."),TEXT("Atlas"),TEXT("헬릭스 추적"),2};
     static const FOVTransmission Rearm={TEXT("제4막   초대형함 지원망 구축"),TEXT("연구와 승격을 마치고 초대형 조선소와 접안 모듈을 연결하세요."),TEXT("32점 도크와 조선소가 모두 가동돼야 합니다."),TEXT("Atlas"),TEXT("보급선 확인"),1};
-    static const FOVTransmission Gate={TEXT("제5막   오메가 관문 돌파"),TEXT("북서나 남서 요새를 뚫으세요. 양쪽을 잡으면 증원이 줄어듭니다."),TEXT("도약 직후 포대 밖에서 전열을 정비할 수 있습니다."),TEXT("Atlas"),TEXT("공격 방면 선택"),2};
+    static const FOVTransmission Gate={TEXT("제5막   오메가 관문 돌파"),TEXT("한 관문을 돌파하거나, 양익 협공으로 적 예비대를 분산하세요."),TEXT("두 전선을 열려면 베가와 헬릭스를 먼저 확보하세요."),TEXT("Atlas"),TEXT("공격 방면 선택"),2};
     static const FOVTransmission Yard={TEXT("외곽 조선소 무력화"),TEXT("S6-A의 생산 시설을 파괴해 성채로 가는 증원을 끊으세요."),TEXT("마지막 함선이 도크를 나서기 전에 끝냅시다."),TEXT("Atlas"),TEXT("조선소 추적"),1};
     static const FOVTransmission Krell={TEXT("크렐의 지휘함을 무력화"),TEXT("S6-B 방사능 회랑에서 기함과 잔여 호위대를 격파하세요."),TEXT("크렐의 신호입니다. 이번에는 퇴로가 없습니다."),TEXT("Atlas"),TEXT("기함 추적"),2};
     static const FOVTransmission Raid={TEXT("철혈 습격 저지"),TEXT("경보 구역으로 이동해 전투를 지휘하거나 인접 요새에 맡기세요."),TEXT("먼저 보급선을 노리고 있습니다. 수송 방침을 확인하세요."),TEXT("Atlas"),TEXT("습격 위치"),0};
     static const FOVTransmission Final={TEXT("제5막   철혈 성채 함락"),TEXT("랜스 사거리 밖에서 집결해 3중 쉴드와 중앙 코어를 파괴하세요."),TEXT("솔라리스에서 출항한 모두가 이 순간을 기다렸습니다."),TEXT("Atlas"),TEXT("성채 추적"),0};
+    static const FOVTransmission Joint={TEXT("제5막   양익 협공"),TEXT("북익과 남익을 전환해 두 관문의 요새를 무력화하세요."),TEXT("적 예비대가 갈라졌습니다. 각 전대는 맡은 요새에 화력을 집중하세요."),TEXT("Atlas"),TEXT("양익 전황"),2};
+    if (Combat.bDualFront) return Joint;
     if (At==Map.RaidTarget && At!=INDEX_NONE) return Raid;
     switch(At)
     {
@@ -77,6 +79,7 @@ FString FOVCampaign::CurrentGoal() const
 {
     if (bWon) return TEXT("작전 승리");
     if (bLost) return TEXT("작전 실패");
+    if (Combat.bDualFront) return TEXT("오메가   /   두 관문 요새 동시 돌파");
     if (Mode==TEXT("ScenarioAegisBreach")) return Chapter==9 ? TEXT("아이기스 합금 광맥 S3-C 점령") : TEXT("S3-G1 봉쇄 요새 파괴");
     if (Chapter==9 && !bStandalone && GoalSector()==FOVCampaignMap::Home && !Map.bFinalUnlocked)
     {

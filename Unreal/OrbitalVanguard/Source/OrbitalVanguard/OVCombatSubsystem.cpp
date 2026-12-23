@@ -271,7 +271,8 @@ bool UOVCombatSubsystem::IsDeparted(AOVShip* Ship) const
 
 bool UOVCombatSubsystem::IsValidTarget(AOVShip* Source, AOVShip* Target) const
 {
-    return IsValid(Source) && IsValid(Target) && Source != Target && !Source->HangarHost.IsValid() && !Target->HangarHost.IsValid() && Source->Systems && Target->Systems
+    return IsValid(Source) && IsValid(Target) && Source != Target && Source->TacticalWing==Target->TacticalWing
+        && !Source->HangarHost.IsValid() && !Target->HangarHost.IsValid() && Source->Systems && Target->Systems
         && FindShip(Target) != INDEX_NONE && !Target->Systems->bWrecked && !Target->Systems->bNeutral
         && !IsDeparted(Target) && Target->Systems->FactionId >= 0
         && Source->Systems->FactionId != Target->Systems->FactionId;
@@ -380,7 +381,7 @@ FOVDetectionInfo UOVCombatSubsystem::GetDetection(AOVShip* Ship, AOVShip* Target
     for (const FOVCombatShipState& Observer : Ships)
     {
         AOVShip* Sensor = Observer.Ship;
-        if (!IsValid(Sensor) || !Sensor->Systems || Observer.bDeparted || !Sensor->Systems->HasRadar()
+        if (!IsValid(Sensor) || Sensor->TacticalWing!=Ship->TacticalWing || !Sensor->Systems || Observer.bDeparted || !Sensor->Systems->HasRadar()
             || Sensor->HangarHost.IsValid() || Sensor->Systems->FactionId != Ship->Systems->FactionId) continue;
         const FOVRadarProfile* Radar = Settings->Radars.FindByPredicate(
             [&](const FOVRadarProfile& R) { return R.Tier == Observer.RadarTier; });

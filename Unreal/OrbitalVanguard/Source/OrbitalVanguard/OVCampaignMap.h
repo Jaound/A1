@@ -75,6 +75,12 @@ struct FOVCampaignMap
     bool Pincer() const { return !Sites[NorthFort].bHostile && !Sites[SouthFort].bHostile; }
     bool IndustryDown() const { return !Sites[Vega].bHostile && !Sites[Helix].bHostile && !Sites[Shipyard].bHostile; }
     int32 WingGate() const { return bSouthWing ? SouthFort : NorthFort; }
+    bool JointFronts() const
+    {
+        return bJointAdvance && !bSouthWing && FleetSector==NorthFort && ReserveSector==SouthFort && !GateOpen();
+    }
+    FString PincerRestriction() const;
+    float JointTravelTime() const;
     int32 FrontGoal() const;
     int32 DefenseAt(int32 Sector) const;
     int32 RaidStrength() const { return 2 + FMath::Min(4,RaidNumber/3); }
@@ -95,11 +101,13 @@ struct FOVCampaignMap
     bool Action(FName Command, int32 Chapter);
     void Advance(float GameSeconds, int32 Chapter);
     void ResolveBattle(bool bWon);
+    void ResolveJointBattle(bool bNorthWon, bool bSouthWon);
     void Serialize(FArchive& Ar);
     bool IsValid() const;
 private:
     bool Travel(int32 To, int32 Chapter);
     void Arrive(int32 Chapter);
+    bool IsValidGuidedAdvance() const;
     void RefreshObjectives();
     void AdvanceDirector(float Seconds);
     bool Pay(int32 Common, int32 Advanced);

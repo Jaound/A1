@@ -93,6 +93,8 @@ bool AOVHUD::HandleCampaignAction(FName Name)
     }
     if(Name==TEXT("SolarPrimary")) PC->CampaignAction(TEXT("Primary"));
     else if(Name==TEXT("SolarFold")) PC->CampaignAction(TEXT("Fold"));
+    else if(Name==TEXT("SolarNorth")) PC->CampaignAction(TEXT("CampNorth"));
+    else if(Name==TEXT("SolarSouth")) PC->CampaignAction(TEXT("CampSouth"));
     else if(Name==TEXT("SolarExpand")) PC->CampaignAction(TEXT("Expand"));
     else if(Name==TEXT("SolarResume")) PC->Action(TEXT("Pause"));
     else if(Name==TEXT("SolarIndustry")) PC->CampaignAction(TEXT("Industry"));
@@ -173,7 +175,15 @@ void AOVHUD::DrawCampaignOrders()
         return;
     }
     const bool Late=C.Chapter==9 && C.Mode!=TEXT("ScenarioAegisBreach");
-    const float Bottom=Compact?39.f:Late?241.f:204.f;
+    const bool Joint=C.Combat.bDualFront;
+    const float Bottom=Compact?(Joint?73.f:39.f):Late?241.f:204.f;
+    WorldLabelObstacles.Emplace(FVector2D(X,Y),FVector2D(X+Width,Y+Bottom));
+    auto Wings=[&](float Row)
+    {
+        const float Size=(Width-36.f)*.5f;
+        Command(TEXT("SolarNorth"),C.Combat.FrontLabel(false),14,Row,Size,PC->CameraFocus.Y<0);
+        Command(TEXT("SolarSouth"),C.Combat.FrontLabel(true),22+Size,Row,Size,PC->CameraFocus.Y>0);
+    };
     DrawRect(FLinearColor(.004f,.012f,.023f,.955f),X,Y,Width,Bottom);
     DrawRect(Brass,X,Y,3,Bottom);
     const bool Deadline=C.Mode==TEXT("ScenarioAegisBreach");
@@ -186,6 +196,7 @@ void AOVHUD::DrawCampaignOrders()
         Line(C.CurrentGoal(),Deadline?71:12,8,Width-(Deadline?290:231),White,EOVTextRole::Heading);
         Command(TEXT("SolarPrimary"),C.Caption(),Width-212,5,153,true);
         Command(TEXT("SolarExpand"),TEXT("펼침"),Width-54,5,48);
+        if(Joint) Wings(38);
         return;
     }
     const FString Act=(C.bStandalone || Late)?Front(C):
@@ -198,7 +209,7 @@ void AOVHUD::DrawCampaignOrders()
     }
     Line(C.CurrentGoal(),14,33,Width-26,White,EOVTextRole::Heading,1.31f);
     Command(TEXT("SolarFold"),TEXT("접기"),Width-58,5,50);
-    FString Orders=Brief.Orders;
+    FString Orders=Joint ? TEXT("아래 전대를 눌러 시점 전환 · 다른 전대도 계속 싸웁니다.") : Brief.Orders;
     if(Deadline)
         Orders=C.Chapter==9?TEXT("S3-C로 이동한 뒤 전초기지를 건설하세요."):
             C.Combat.bActive?TEXT("요새의 포격을 분산하고 전투함을 모아 차단기를 파괴하세요."):
@@ -216,7 +227,8 @@ void AOVHUD::DrawCampaignOrders()
     else
         Line(FString::Printf(TEXT("%02d:%02d    /    %.0f배속"),Seconds/60,Seconds%60,PC->SimulationSpeed),15,172,192,Aqua,EOVTextRole::Numeric);
     Command(TEXT("SolarPrimary"),C.Caption(),Width-240,167,226,true);
-    if(Late)
+    if(Joint) Wings(202);
+    else if(Late)
     {
         const auto& M=C.Map;
         const int32 At=C.Combat.bActive?C.Combat.Sector:C.GoalSector();
