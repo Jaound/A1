@@ -1,0 +1,339 @@
+{
+  "automation": {
+    "succeeded": 154,
+    "succeededWithWarnings": 51,
+    "failed": 0,
+    "notRun": 0,
+    "campaign_and_labels": {
+      "OrbitalVanguard.Campaign.Atlas.AegisBreach": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Atlas.ConvoyAndLegacy": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Atlas.DiversionAndSupply": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Atlas.Front": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Atlas.GuidedPincer": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Atlas.JointOutcome": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Atlas.LateBranches": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Atlas.Passage": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Atlas.SplitRetreat": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Atlas.Topology": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Atlas.WingHandoff": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Combat.CygnusRisk": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Combat.FleetBalance": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Combat.GuidedBoarding": {
+        "state": "Success",
+        "warnings": 1
+      },
+      "OrbitalVanguard.Campaign.Combat.InterdictionAndGravity": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Combat.JointFronts": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Combat.LiberatedGates": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Combat.ManualCapture": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Combat.RaidAndRepair": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Combat.RepairRecovery": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Combat.RepairRelief": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Combat.ScoutAndCheckpoint": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Combat.ScoutRecovery": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Industry.CapitalOrders": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Industry.GuidedHandover": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Industry.OmegaCore": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Interface.OrdersAndBriefing": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.Save.RecordIdentity": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.BaseEconomy": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.IndustryCheckpoint": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.Campaign.SandboxStart": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.UI.WorldLabels.CrowdedWrecks": {
+        "state": "Success",
+        "warnings": 0
+      },
+      "OrbitalVanguard.UI.WorldLabels.PanelsAndEdges": {
+        "state": "Success",
+        "warnings": 0
+      }
+    }
+  },
+  "PursuitA": {
+    "passed": true,
+    "checks": [
+      "act III resume",
+      "travel to 4",
+      "travel to 14",
+      "travel to 13",
+      "tactical entry 13",
+      "liberated 13",
+      "travel to 23",
+      "travel to 20",
+      "tactical entry 20",
+      "liberated 20",
+      "paid industrial progression with raids",
+      "shipyard & dock restored",
+      "travel to 27",
+      "tactical entry 27",
+      "liberated 27",
+      "travel to 39",
+      "tactical entry 39",
+      "liberated 39",
+      "southern gate",
+      "shipyard cut off",
+      "order dreadnought",
+      "ship built",
+      "clear bay",
+      "reinforcement in field",
+      "open atlas",
+      "travel to 36",
+      "tactical entry 36",
+      "liberated 36",
+      "Krell first",
+      "shipyard or live defense",
+      "travel to 35",
+      "tactical entry 35",
+      "liberated 35",
+      "production down",
+      "guided surrender with HQ intact"
+    ]
+  },
+  "UIA": {
+    "passed": true,
+    "checks": [
+      "Open Act III atlas",
+      "Route ready while paused",
+      "Stop at next sector receipt",
+      "ScenarioAegisBreach",
+      "ScenarioAegisBreach paused",
+      "ScenarioAegisBreach base unique",
+      "ScenarioAegisBreach active",
+      "arrival 13",
+      "Interdiction holds until confirmed",
+      "Aegis siege opens"
+    ]
+  },
+  "WingsD": {
+    "passed": true,
+    "checks": [
+      "ScenarioOmegaFinale",
+      "ScenarioOmegaFinale paused",
+      "ScenarioOmegaFinale base unique",
+      "ScenarioOmegaFinale active",
+      "north rally",
+      "south rally",
+      "joint orders committed",
+      "two interceptions",
+      "both gates in the same tactical session",
+      "fortress and wing present -1",
+      "fortress and wing present 1",
+      "southern camera",
+      "northern camera and held clock",
+      "both formations advance on one clock -1",
+      "both formations advance on one clock 1",
+      "live two-front restore",
+      "all tactical locations preserved",
+      "wings united",
+      "arrival 34",
+      "central citadel conquered after reunion",
+      "three shields and core destroyed"
+    ],
+    "omega": "ScenarioOmegaFinale|9|0|34|4|2|0|0|1|0|CampaignExit|함대가 작전을 완수했습니다. 전역 기록은 별도로 유지됩니다.||오메가 철혈 성채 함락 · 전역 승리|34|1|1|1|0|0|0|0|-1|2320|400|0|전략 연구소 3단계 증설|0|39|0|0",
+    "shieldsProgress": [
+      3,
+      2,
+      1
+    ]
+  },
+  "FrontD": {
+    "passed": true,
+    "checks": [
+      "handover bookmark",
+      "inspect both bypass gates",
+      "Vega priority",
+      "Helix priority",
+      "northern supply cut priority",
+      "arrival 14",
+      "flank applied",
+      "arrival 13",
+      "act III defense",
+      "act III blockade cleared",
+      "ScenarioAegisBreach",
+      "ScenarioAegisBreach paused",
+      "ScenarioAegisBreach base unique",
+      "ScenarioAegisBreach active",
+      "arrival 13",
+      "arrival 17",
+      "aegis victory",
+      "ScenarioOmegaFinale",
+      "ScenarioOmegaFinale paused",
+      "ScenarioOmegaFinale base unique",
+      "ScenarioOmegaFinale active",
+      "north rally",
+      "south rally",
+      "joint orders committed",
+      "two interceptions",
+      "both gates in the same tactical session",
+      "fortress and wing present -1",
+      "fortress and wing present 1",
+      "southern camera",
+      "northern camera and held clock",
+      "both formations advance on one clock -1",
+      "both formations advance on one clock 1",
+      "live two-front restore",
+      "all tactical locations preserved",
+      "wings united",
+      "arrival 34",
+      "central citadel conquered after reunion",
+      "three shields and core destroyed"
+    ],
+    "omega": "ScenarioOmegaFinale|9|0|34|4|2|0|0|1|0|CampaignExit|함대가 작전을 완수했습니다. 전역 기록은 별도로 유지됩니다.||오메가 철혈 성채 함락 · 전역 승리|34|1|1|1|0|0|0|0|-1|2320|400|0|전략 연구소 3단계 증설|0|39|0|0",
+    "shieldsProgress": [
+      3,
+      2,
+      1
+    ]
+  },
+  "FinishD": {
+    "passed": true,
+    "checks": [
+      "industrial checkpoint",
+      "travel to 27",
+      "tactical entry 27",
+      "liberated 27",
+      "travel to 39",
+      "tactical entry 39",
+      "liberated 39",
+      "southern gate",
+      "shipyard cut off",
+      "order dreadnought",
+      "ship built",
+      "clear bay",
+      "reinforcement in field",
+      "open atlas",
+      "travel to 36",
+      "tactical entry 36",
+      "liberated 36",
+      "Krell first",
+      "shipyard or live defense",
+      "travel to 35",
+      "tactical entry 35",
+      "liberated 35",
+      "production down",
+      "guided surrender with HQ intact"
+    ]
+  },
+  "WingsE": {
+    "passed": true,
+    "checks": [
+      "ScenarioOmegaFinale",
+      "ScenarioOmegaFinale paused",
+      "ScenarioOmegaFinale base unique",
+      "ScenarioOmegaFinale active",
+      "north rally",
+      "south rally",
+      "joint orders committed",
+      "two interceptions",
+      "both gates in the same tactical session",
+      "fortress and wing present -1",
+      "fortress and wing present 1",
+      "southern camera",
+      "northern camera and held clock",
+      "both formations advance on one clock -1",
+      "both formations advance on one clock 1",
+      "live two-front restore",
+      "all tactical locations preserved",
+      "wings united",
+      "arrival 34",
+      "central citadel conquered after reunion",
+      "three shields and core destroyed"
+    ],
+    "omega": "ScenarioOmegaFinale|9|0|34|4|2|0|0|1|0|CampaignExit|함대가 작전을 완수했습니다. 전역 기록은 별도로 유지됩니다.||오메가 철혈 성채 함락 · 전역 승리|34|1|1|1|0|0|0|0|-1|2320|400|0|전략 연구소 3단계 증설|0|39|0|0",
+    "shieldsProgress": [
+      3,
+      2,
+      1
+    ]
+  }
+}

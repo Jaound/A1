@@ -992,3 +992,19 @@ SSD 작업본의 시작 커밋은 `e8bb100`이다. 기존 HUD·프리뷰·설정
 - Win64 Development Editor·Game 성공. 전체 자동 199/199 중 캠페인 27개는 경고 없이 통과했다. 타 영역의 50개는 경고 동반 성공이다. PIE 도입·인계 72/72, 강습 직전 복원 11/11, 독립 나포 및 탈출 7/7, D3D12 전역지도·봉쇄·브리핑 10/10을 확인했다.
 - Windows Development 패키징과 실행 파일 해시 대조에 성공했다. 시험 패키지는 `I:/2026_2/GDD/OrbitalVanguard-Playtests/Solaris-Review3/Windows/Solaris.cmd`로 실행한다. 패키지의 1920×1080 전역 사령부에서 3막부터 실습 항목을 확인했다. 4096 MiB 레이 트레이싱 지오메트리 예산은 이 PC용 실행 인수로만 적용했다.
 - [검증 범위와 명령](validation/Solaris/Review.md)과 [검사 결과](validation/Solaris/ReviewChecks.json)를 기록했다. 실제 마우스·키보드 전역 완주와 저사양 PC 검증은 남았다. 이후 전장 HUD를 다룰 때 밀집한 잔해의 함명 중첩을 확인한다. 기존 로컬 설정과 Build 폴더는 보존했다. 세 회차 변경은 로컬에 기록했다.
+
+### 2026-12-23 · 솔라리스 후속 개선
+
+- 작업 시작 시 SSD 개발 브랜치 c8ae3e3, 원격 d6c2db6, 기획 d07deb5. 직전 로컬 3개 커밋과 이번 변경을 함께 제출한다. 기존 DefaultEngine.ini와 Build/는 제외한다.
+- 밀집한 침몰 표시가 고정 크기로 겹치는 문제, 양익 동시 도약 뒤에도 순차 전투만 가능한 문제를 확인했다. HUD 실측 배치, 한 게임 시계로 양쪽 전투를 갱신하는 방식, 별도 공격·지휘 구역과 저장 복원을 구현 중이다.
+- 함대 코스트 50으로 네 편성과 세 지역을 비교하는 OVCampaignBalanceTests를 준비했다. 신규 파일이 이전 UBT 캐시에 포함되지 않아 에디터 Makefile.bin만 Saved/Validation/Solaris/Twin으로 보관하고 다시 수집한다. 다음 단계는 조정 전후 측정과 PIE 양면전, 패키지 확인이다.
+
+- 조정 전 고정 시드 36회 중 아이기스 혼성 3회가 480초를 초과했다. 헬릭스는 교전 12회가 끝났으나 병렬 에디터가 캐시를 동시에 갱신해 해당 자동화 프로세스가 오류를 보고했다. 이후 병렬 검사에는 -NoAssetRegistryCacheWrite를 사용한다.
+- 자동 공성 전열을 방향·고도별로 나누고 단독 관문에만 예비 수비대를 추가했다. OVShip·OVControllerMove·OVCombatSubsystem·OVTransportSubsystem·OVLogisticsSubsystem에서 전선 경계를 처리한다. OVCampaignFronts.inl로 양쪽 전투를 묶고 OVCampaignCombatSave.inl 및 OVCampaignSave.cpp에 구 저장 호환 처리를 추가했다. OVHUD와 OVWorldLabelLayout에서 잔해 표시를 분리한다. 컴파일 중 발견한 DressFortress 이름공간을 수정했다. Unreal 5.8.4 EditorC 빌드 성공, 추가 전투 36회와 Tools/ValidateSolaris.py -OVWings 실행 중.
+
+- Pre·Post 총 72전의 시드별 수치와 집계 기준을 docs/validation/Solaris/WingBalance.csv 및 WingBalance.md에 기록했다. 33승·3시간 초과 → 36승, 오사 9.31% → 0.154%, 단독 북서 관문 12전에서 누적 손실 0 → 10척. 실제 3막 인계본을 불러온 PursuitA는 연구·승급·접안 시설·남서 관문·구축전함 건조·크렐 격파·항복까지 35/35, WingsA는 양쪽 전진과 저장 복원 포함 20/20, UIA는 10/10. D3D12 렌더에서 밀집한 잔해 네 척의 이름과 시간이 분리됐다.
+- 추가 검토에서 두 요새의 재로딩 직후 이동 속도·사격 설정 차이, 관문 간 표적 명령의 잘못된 성공 안내, 반대편 격납고 접근, 수납함 출격 후 전력 누락, 무인 요새의 교전 종료를 수정했다. OVCampaignDualTests.cpp로 한쪽 전투가 끝난 저장 검사를 추가했다. GameC·EditorD 빌드 성공, 전체 회귀 및 패키지 실행을 확인 중이다.
+
+- 3475ac1에 양익 전술·정규 집결 경로·잔해 배치·자동 공성·시험 코드를 기록했다. 전체 OrbitalVanguard 자동화 205/205(경고 포함 51, 실패 0, 미실행 0), 캠페인 31개 통과. EditorD에서 혼성 3개 전장을 한 번씩 추가 대조하고 FrontD 38/38, FinishD 24/24, WingsD 21/21 통과. HTTP 시간 초과와 테스트 월드 정리, 콘솔 변수 경고는 별도 사항으로 남겼다.
+- D3D12 화면에서 협공 중 표시하던 선행 과제 대사를 고쳤다. EditorE 및 GameE 재빌드와 UAT 콘텐츠 재사용 스테이징 성공. 패키지 해시와 내부 실행 파일 일치, 1920×1080 패키지 전역 사령부의 오메가 총공세와 3막부터 실습을 확인했다. 실행 경로는 `I:/2026_2/GDD/OrbitalVanguard-Playtests/Solaris-TwinFront/Windows/Solaris.cmd`. 패키지 수동 완주와 다른 PC의 성능은 미검증이다.
+- 최종 협공 렌더 및 재실행 WingsE 21/21 성공. [검증 기록과 실행 명령](validation/Solaris/WingBalance.md), WingBalance.csv, WingChecks.json 및 Wing-*.png에 근거를 남겼다. 후속 확인은 추가 편성·시드 확대, 실제 조작 피드백과 월드 정리 경고 분리다.
